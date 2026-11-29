@@ -416,6 +416,7 @@ void Unpack::UnpWriteBuf()
   if (WriteBorder==UnpPtr || 
       WrPtr!=UnpPtr && WrapDown(WrPtr-UnpPtr)<WrapDown(WriteBorder-UnpPtr))
     WriteBorder=WrPtr;
+  RarFarFlush(Window,UnpPtr,WrPtr,MaxWinSize); // UNZIP4: far cache (unrar4.cpp)
 }
 
 

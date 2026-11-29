@@ -87,11 +87,24 @@ bool SubAllocator::StartSubAllocator(int SASize)
   // can be larger. So let's recalculate the allocated size and add two more
   // units: one as reserve for HeapEnd overflow checks and another
   // to provide the space to correctly align UnitsStart.
-  uint AllocSize=t/FIXED_UNIT_SIZE*UNIT_SIZE+2*UNIT_SIZE;
-  if ((HeapStart=(byte *)malloc(AllocSize)) == NULL)
+  // UNZIP4: model memory as large as ESP PSRAM allows, keeping a reserve (see tools/import_unrar.py).
+  // A smaller model decodes exactly while it fits; otherwise CRC32 shows the damage.
+  RarPpmReduced=false;
+  uint AllocSize;
+  for (;;)
   {
-    ErrHandler.MemoryError();
-    return false;
+    AllocSize=t/FIXED_UNIT_SIZE*UNIT_SIZE+2*UNIT_SIZE;
+    if ((HeapStart=(byte *)rar_malloc_reserved(AllocSize)) != NULL)
+      break;
+    if (t<=0x100000)
+    {
+      ErrHandler.MemoryError();
+      return false;
+    }
+    t=(t-t/4)&~0xFFFFu;
+    if (t<0x100000)
+      t=0x100000;
+    RarPpmReduced=true;
   }
 
   // HeapEnd did not present in original algorithm. We added it to control

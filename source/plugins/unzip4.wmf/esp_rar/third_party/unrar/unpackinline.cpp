@@ -34,6 +34,9 @@ _forceinline void Unpack::CopyString(uint Length,size_t Distance)
     // depend on previously extracted files in non-solid archive.
     if (Distance>MaxWinSize || !FirstWinDone)
     {
+      // UNZIP4: a reference beyond a reduced window comes from the far cache (unrar4.cpp).
+      if (Distance>MaxWinSize && RarFarCopy(Window,UnpPtr,WrPtr,MaxWinSize,Length,Distance))
+        return;
       // Fill area of specified length with 0 instead of returning.
       // So if only the distance is broken and rest of packed data is valid,
       // it preserves offsets and allows to continue extraction.

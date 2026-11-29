@@ -34,7 +34,8 @@ UNRAR = ROOT / "esp_rar" / "third_party" / "unrar"
 SOURCES = [HERE / "esp_rar_dll.cpp", ROOT / "esp_rar" / "main" / "unrar4.cpp", ROOT / "esp_rar" / "main" / "unrar_shim" / "rar.hpp"]
 
 CMD_BEGIN, CMD_PUMP, CMD_CTRL, RESP_BEGIN, RESP_PUMP = 0xE2, 0xE3, 0xE4, 0xF6, 0xF7
-KIND_NONE, KIND_DATA, KIND_ENTRY, KIND_DONE, KIND_END, KIND_ERROR = range(6)
+KIND_NONE, KIND_DATA, KIND_ENTRY, KIND_DONE, KIND_END, KIND_ERROR, KIND_SEEK = range(7)
+CAP_SEEK, CTRL_SEEKED = 1, 8
 EF_DIR, EF_UTF8, EF_ENCRYPTED, EF_SPLIT, EF_UNSUPPORTED, EF_LINK, EF_NO_CRC = 1, 2, 4, 8, 16, 32, 64
 
 
@@ -76,15 +77,17 @@ class UnrarApp:
 
 
 def extract(app: UnrarApp, archive: bytes, *, chunk: int | random.Random = 1024, skip: set[str] = frozenset(),
-            piece: int = 504) -> dict:
-    """Пройти архив, как Z80: {'files': {имя: данные}, 'entries': [...], 'done': [...], 'end': bool, 'error': код}."""
-    code, data = app.command(CMD_BEGIN, struct.pack("<H", piece))
+            piece: int = 504, caps: int | None = CAP_SEEK) -> dict:
+    """Пройти архив, как Z80: {'files': {имя: данные}, 'entries': [...], 'done': [...], 'end': bool, 'error': код,
+    'seeks': [смещения SEEK]}. caps=None — RBEGIN без байта возможностей, как плагин до SEEK."""
+    begin = struct.pack("<H", piece) + (b"" if caps is None else bytes([caps]))
+    code, data = app.command(CMD_BEGIN, begin)
     assert (code, data) == (RESP_BEGIN, b"\0"), (code, data)
     pos, need, ctrl, eof_sent = 0, True, 0, False
     files: dict[str, bytes] = {}
-    entries, done = [], []
+    entries, done, seeks = [], [], []
     current, buffer, extracting = None, bytearray(), False
-    result = {"files": files, "entries": entries, "done": done, "end": False, "error": None}
+    result = {"files": files, "entries": entries, "done": done, "end": False, "error": None, "seeks": seeks}
     for _ in range(2_000_000):
         # Как плагин (rar.asm): решение — RCTL; вход кончился — RCTL с «конец»; иначе RPUMP с входом.
         if need and pos >= len(archive) and not eof_sent:
@@ -132,6 +135,14 @@ def extract(app: UnrarApp, archive: bytes, *, chunk: int | random.Random = 1024,
         elif kind == KIND_ERROR:
             result["error"] = body[0]
             return result
+        elif kind == KIND_SEEK:
+            # Как плагин (rar_seek): вход — снова с указанного байта, «конец входа» ещё не сказан.
+            assert caps is not None and caps & CAP_SEEK, "SEEK плагину, который его не заявил"
+            (pos,) = struct.unpack("<I", body[:4])
+            assert pos <= len(archive)
+            seeks.append(pos)
+            eof_sent = False
+            ctrl = CTRL_SEEKED
     raise AssertionError("разбор не кончился")
 
 
@@ -322,6 +333,137 @@ class UnrarAppTest(unittest.TestCase):
         self.app.command(CMD_PUMP, archive[:1024])
         self.app.command(CMD_PUMP, archive[1024:2048])
         self.check_all(extract(self.app, archive))
+
+
+# --- память ESP: окно меньше словаря, модель PPMd больше PSRAM (UNRAR4 1.1) -------------------------------
+# «PSRAM» стенда — предел mem_limit на всё приложение (кольца входа и выхода, распаковщик, окно, кэш).
+# Запас RAR_RESERVE (1 МиБ) окно оставляет свободным, поэтому при пределе 4,6 МиБ окну достаётся 3 МиБ
+# (RAR 5.0: шаги 4 → 3) или 2 МиБ (RAR 4.x — степени двойки), а 4 МиБ — уже нет.
+MIB = 1 << 20
+FAR_LIMIT = 4_600_000
+
+
+def far_file(seed: int, near: int, gap: int, repeat: int) -> bytes:
+    """Случайные near байт, ещё gap случайных и в конце повтор первых repeat байт: ссылка назад на near + gap
+    байт — дальше окна, если оно меньше. Случайное не сжимается, поэтому RAR берёт именно этот повтор."""
+    rnd = random.Random(seed)
+    head = rnd.randbytes(near)
+    return head + rnd.randbytes(gap) + head[:repeat]
+
+
+class UnrarMemoryTest(unittest.TestCase):
+    dll: ctypes.CDLL
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not Path(RAR_EXE).exists():
+            raise unittest.SkipTest("нет Rar.exe")
+        cls.dll = ctypes.CDLL(str(build_dll()))
+        cls.dll.u_command.argtypes = [ctypes.c_uint8, ctypes.c_char_p, ctypes.c_uint16, ctypes.POINTER(ctypes.c_uint8),
+                                      ctypes.c_char_p, ctypes.POINTER(ctypes.c_uint16)]
+        cls.dll.u_set_mem_limit.argtypes = [ctypes.c_uint32]
+        cls.dll.u_mem_peak.restype = ctypes.c_uint32
+        WORK.mkdir(parents=True, exist_ok=True)
+
+    def setUp(self) -> None:
+        self.app: UnrarApp | None = None
+
+    def tearDown(self) -> None:
+        if self.app:
+            self.app.stop()
+
+    def run_limited(self, archive: bytes, limit: int, **kwargs) -> dict:
+        if self.app:
+            self.app.stop()
+        self.app = UnrarApp(self.dll, mem_limit=limit)
+        return extract(self.app, archive, **kwargs)
+
+    @staticmethod
+    def tree(name: str, files: dict[str, bytes]) -> Path:
+        root = WORK / name
+        if root.exists():
+            shutil.rmtree(root)
+        for fname, data in files.items():
+            (root / fname).parent.mkdir(parents=True, exist_ok=True)
+            (root / fname).write_bytes(data)
+        return root
+
+    def assert_extracted(self, result: dict, files: dict[str, bytes], skip: set[str] = frozenset(),
+                         reduced: bool = False) -> None:
+        """Всё распаковано верно. reduced — итог 2 «памяти меньше, чем просит архив» допустим: плагин
+        принимает файл, если сошлась CRC32 (она сверяется здесь же)."""
+        self.assertIsNone(result["error"], result["error"])
+        self.assertTrue(result["end"])
+        self.assertEqual(sorted(e["name"] for e in result["entries"]), sorted(files))   # каждая запись — один раз
+        for name, data in files.items():
+            if name in skip:
+                self.assertNotIn(name, result["files"])
+                continue
+            self.assertEqual(result["files"].get(name), data, name)
+            d = next(d for d in result["done"] if d["name"] == name)
+            self.assertIn(d["status"], (0, 2) if reduced else (0,), d)
+            self.assertEqual(d["crc"], binascii.crc32(data), name)
+
+    def test_far_references_take_two_passes(self) -> None:
+        """Файл 3,3 МБ, повтор на 3,2 МБ назад, окну досталось меньше: обзор, SEEK к данным файла, второй
+        проход с кэшем дальних ссылок — файл верен. RAR 5.0 (окно 3 МиБ) и RAR 4.x (2 МиБ, Unpack29)."""
+        files = {"SMALL.TXT": b"before the far file\r\n" * 50, "FAR.BIN": far_file(1, 1_000_000, 2_200_000, 100_000)}
+        src = self.tree("far_src", files)
+        for fmt in ("-ma5", "-ma4"):
+            with self.subTest(fmt=fmt):
+                archive = rar(src, WORK / f"far{fmt}.rar", fmt, "-m3", "-md4m")
+                result = self.run_limited(archive, FAR_LIMIT)
+                self.assert_extracted(result, files)
+                self.assertEqual(len(result["seeks"]), 1, result["seeks"])   # SMALL.TXT окну хватило
+                self.assertLess(result["seeks"][0], len(archive) - 3_000_000)  # к началу данных FAR.BIN
+
+    def test_far_references_without_seek_are_reported(self) -> None:
+        """Плагин без SEEK (до 1.1): одного прохода мало — итог 2 «окна не хватило», данные не те, CRC32
+        это покажет (плагин скажет «not enough ESP32 memory»)."""
+        files = {"FAR.BIN": far_file(2, 1_000_000, 2_200_000, 100_000)}
+        archive = rar(self.tree("far_old_src", files), WORK / "far_old.rar", "-ma5", "-m3", "-md4m")
+        result = self.run_limited(archive, FAR_LIMIT, caps=None)
+        self.assertIsNone(result["error"])
+        self.assertEqual(result["seeks"], [])
+        self.assertEqual(result["done"][0]["status"], 2)
+        self.assertNotEqual(result["done"][0]["crc"], result["entries"][0]["crc"])
+
+    def test_far_references_in_solid_archive(self) -> None:
+        """Непрерывный архив, окно меньше словаря: обзор потока до конца архива без ENTRY, SEEK к первому
+        файлу потока, обычный проход с кэшем. Каждая запись сообщается Z80 один раз; пропуск работает."""
+        near = random.Random(3).randbytes(1_000_000)
+        files = {"A.BIN": near + random.Random(4).randbytes(2_200_000), "B.BIN": near[:100_000],
+                 "C.TXT": b"after\r\n" * 100}
+        archive = rar(self.tree("far_solid_src", files), WORK / "far_solid.rar", "-ma5", "-m3", "-md4m", "-s")
+        for skip in (set(), {"A.BIN"}):
+            with self.subTest(skip=sorted(skip)):
+                result = self.run_limited(archive, FAR_LIMIT, skip=skip)
+                self.assert_extracted(result, files, skip)
+                self.assertEqual(len(result["seeks"]), 1, result["seeks"])
+
+    def test_ppmd_model_bigger_than_psram(self) -> None:
+        """RAR 4.x, текст сжат PPMd: архив просит модель 40 МБ (у ESP 8 МБ). До 1.1 — ошибка «нет памяти»
+        на первом же таком файле; теперь модель меньше, и небольшой текст распаковывается точно."""
+        rnd = random.Random(5)
+        words = ["Wild", "Commander", "VDAC4", "ESP32", "Tang", "ZX", "Evolution", "Spectrum"]
+        files = {"TEXT.TXT": (" ".join(rnd.choice(words) for _ in range(40000)) + "\r\n").encode(),
+                 "MORE.TXT": b"PPMd model for small texts\r\n" * 300}
+        src = self.tree("ppmd_src", files)
+        for opts in (["-ma4", "-m5", "-mct+"], ["-ma4", "-m5", "-mct+", "-s"]):
+            with self.subTest(opts=opts):
+                archive = rar(src, WORK / "ppmd.rar", *opts)
+                self.assert_extracted(self.run_limited(archive, 6 * MIB), files, reduced=True)
+
+    def test_bigger_window_is_not_probed_twice(self) -> None:
+        """Первый файл выделил окно 4 МиБ, второму нужно столько же (повтор на 2,2 МБ назад). Окно уже есть
+        — Init берёт его же, проба не нужна. До 1.1 проба просила ещё 4 МиБ при занятых 4 — окно урезалось
+        до 1,3 МиБ, и второй файл выходил неверным."""
+        files = {"A_FIRST.BIN": random.Random(6).randbytes(2_500_000),
+                 "B_SECOND.BIN": far_file(7, 1_200_000, 1_000_000, 100_000)}
+        archive = rar(self.tree("reuse_src", files), WORK / "reuse.rar", "-ma5", "-m3", "-md4m")
+        result = self.run_limited(archive, 5_500_000)
+        self.assert_extracted(result, files)
+        self.assertEqual(result["seeks"], [])   # окна хватило обоим: двух проходов нет
 
 
 if __name__ == "__main__":

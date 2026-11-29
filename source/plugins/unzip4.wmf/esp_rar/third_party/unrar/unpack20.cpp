@@ -168,6 +168,7 @@ void Unpack::UnpWriteBuf20()
   else
     UnpIO->UnpWrite(&Window[WrPtr],UnpPtr-WrPtr);
   WrPtr=UnpPtr;
+  RarFarFlush(Window,UnpPtr,WrPtr,MaxWinSize); // UNZIP4: far cache (unrar4.cpp)
 }
 
 

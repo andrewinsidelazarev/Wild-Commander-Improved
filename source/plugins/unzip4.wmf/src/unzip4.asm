@@ -306,6 +306,10 @@ wc_save_sectors:                        ; SAVE512: записать B секто
                 ld a,49
                 jp WCAPI
 
+wc_load_none:                           ; LOADNONE: пропустить B секторов потока
+                ld a,61                 ; (данные не читаются); C=1 — ошибка
+                jp WCAPI
+
 wc_fentry:                              ; FENTRY: найти файл/каталог; NZ — найден
                 ld a,59                 ; (HL — тип #00/#10 и имя, см. make_query)
                 jp WCAPI

@@ -611,6 +611,7 @@ void Unpack::UnpWriteBuf30()
             flt->NextWindow=false;
         }
         WrPtr=WrittenBorder;
+        RarFarFlush(Window,UnpPtr,WrPtr,MaxWinSize); // UNZIP4: far cache (unrar4.cpp)
         return;
       }
     }
@@ -618,6 +619,7 @@ void Unpack::UnpWriteBuf30()
       
   UnpWriteArea(WrittenBorder,UnpPtr);
   WrPtr=UnpPtr;
+  RarFarFlush(Window,UnpPtr,WrPtr,MaxWinSize); // UNZIP4: far cache (unrar4.cpp)
 }
 
 

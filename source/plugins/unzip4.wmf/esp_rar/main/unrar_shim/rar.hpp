@@ -37,6 +37,22 @@ extern "C" void rar_free(void *pointer);
 #define malloc(n) rar_malloc(n)
 #define free(p) rar_free(p)
 
+/* Кусок памяти size, только если после него в PSRAM останется запас (unrar4.cpp, RAR_RESERVE): иначе
+ * nullptr. Им берёт память модель PPMd (правка suballoc.cpp, tools/import_unrar.py). */
+extern "C" void *rar_malloc_reserved(size_t size);
+
+/* Модель PPMd получила меньше памяти, чем просит архив (правка suballoc.cpp). */
+extern bool RarPpmReduced;
+
+/* «Дальние ссылки» (unrar4.cpp, раздел «два прохода»), правки ядра — tools/import_unrar.py.
+ * RarFarCopy: Unpack::CopyString встретил ссылку дальше окна. Первый проход запоминает, какие байты
+ * она берёт (итог false — ядро запишет нули, как обычно); второй отдаёт их из кэша: пишет Length байт
+ * в окно, двигает UnpPtr и возвращает true.
+ * RarFarFlush: конец сброса окна в выход (UnpWriteBuf*): учесть, сколько прошёл WrPtr, и на втором
+ * проходе переписать в кэш нужные байты, пока они ещё в окне. */
+bool RarFarCopy(byte *Window,size_t &UnpPtr,size_t WrPtr,size_t WinSize,uint Length,size_t Distance);
+void RarFarFlush(const byte *Window,size_t UnpPtr,size_t WrPtr,size_t WinSize);
+
 /* Нехватка памяти или испорченные данные, с которыми ядро дальше не может: longjmp (rar.cpp). */
 [[noreturn]] void RarThrow();
 

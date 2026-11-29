@@ -31,6 +31,7 @@ import io
 import os
 import random
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -305,9 +306,19 @@ class Unzip4WC(base.VirtualWC):
         self.esp_modules = dict(esp_modules)
         self.service: dict | None = None          # служебный поток, пока он выбран
         self.module_sectors = 0
+        self.load_none_sectors = 0                # LOADNONE (перемотка архива по SEEK)
 
     def handle(self, machine: z80.Z80Machine) -> None:
         api = machine.a
+        if api == 61 and self.service is None:   # LOADNONE: поток вперёд на B секторов, данные не копируются
+            stream = self.streams[self.current]
+            assert isinstance(stream["file"], tuple), "LOADNONE без GFILE"
+            stream["position"] += machine.b * 512
+            self.load_none_sectors += machine.b
+            machine.a = 0
+            self.set_flags(machine)
+            self.return_from_call(machine)
+            return
         if api == 57:
             if machine.d == 0xFD:                 # служебный поток в каталоге WC
                 self.service = {"path": ("WC",), "found": None, "file": None, "position": 0}
@@ -859,6 +870,34 @@ class Unzip4PluginZ80Tests(base.PluginZ80Tests):
                 self.check_rar(wc, b"ARC.RAR", archive)
                 self.assertEqual(self.board.firmware.started, ["UNRAR4.ELF"])
                 self.assertLessEqual(self.board.firmware.max_reply, 3 + 504)
+
+    def test_rar_far_references_take_two_passes(self) -> None:
+        """Словарь файла больше памяти ESP: «PSRAM» стенда 1,65 МБ, окну досталось 432 КиБ, а повтор в FAR.BIN —
+        на 500 КБ назад. ESP просит SEEK, плагин перематывает архив (FENTRY, GFILE, LOADNONE 128 + остаток),
+        второй проход отдаёт файл верным. Первая запись (случайные 70 КБ) — чтобы перемотка шла через секторы."""
+        if not Path(unrar_host.RAR_EXE).exists():
+            self.skipTest("нет Rar.exe")
+        files = {"A.BIN": random.Random(10).randbytes(70_000),
+                 "FAR.BIN": unrar_host.far_file(11, 200_000, 300_000, 20_000)}
+        root = unrar_host.WORK / "far_z80"
+        if root.exists():
+            shutil.rmtree(root)
+        root.mkdir(parents=True)
+        for name, data in files.items():
+            (root / name).write_bytes(data)
+        archive = unrar_host.rar(root, unrar_host.WORK / "far_z80.rar", "-ma5", "-m3", "-md1m")
+        dll = rar_dll()
+        dll.u_set_mem_limit(1_650_000)
+        try:
+            wc = Unzip4WC(b"ARC.RAR", archive)
+            machine = self.run_plugin(wc, b"ARC.RAR", archive)
+        finally:
+            dll.u_set_mem_limit(0)
+        self.assertEqual(machine.a, 3, self.printed(wc)[-300:])
+        for name, data in files.items():
+            self.assertEqual(wc.files[self.encoded_path(name)], data, name)
+        self.assertGreater(wc.load_none_sectors, 128)    # перемотка дошла до данных FAR.BIN за A.BIN
+        self.assert_no_temporary_files(wc)
 
     def test_rar_existing_file_no_skips_it_in_solid_archive(self) -> None:
         archive = self.rar_archive("z5s_no.rar", "-ma5", "-m3", "-s")

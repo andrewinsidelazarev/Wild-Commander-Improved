@@ -11,7 +11,14 @@ BLAKE2sp (проверка файлов RAR 5.0 с ключом -htb) и license
   * `throw std::bad_alloc();` → `RarThrow();` — исключений C++ в модуле ESP нет (загрузчик ELF
     прошивки их не поддерживает); RarThrow делает longjmp к началу разбора архива;
   * в Unpack::Init убран try/catch вокруг выделения окна и «раздробленное» окно (FragmentedWindow):
-    окно выделяется одним куском, не вышло — RarThrow (размер окна выбирает unrar4.cpp по памяти ESP).
+    окно выделяется одним куском, не вышло — RarThrow (размер окна выбирает unrar4.cpp по памяти ESP);
+  * SubAllocator::StartSubAllocator (модель PPMd RAR 3.x/4.x): архив просит 24–40 МБ, у ESP всего
+    8 МБ PSRAM. Модель берёт, сколько есть (с запасом — rar_malloc_reserved), шагами по 3/4 до 1 МБ, и
+    ставит RarPpmReduced. Меньшая модель распаковывает точно так же, пока в неё помещается; не
+    поместилась — данные испорчены, это покажет CRC32;
+  * «дальние ссылки» (окно меньше словаря архива, unrar4.cpp — «два прохода»): в Unpack::CopyString
+    ссылку дальше окна отдаёт RarFarCopy, а в конце каждого сброса окна в выход (UnpWriteBuf,
+    UnpWriteBuf30, UnpWriteBuf20) RarFarFlush считает пройденное и запоминает нужные байты.
 Остальной текст файлов не меняется. README.md в папке назначения — свой (версия, SHA-256 архива,
 абзац лицензии): сценарий его не трогает, а SHA-256 архива печатает, если передать его вторым параметром.
 """
@@ -54,6 +61,82 @@ INIT_NEW = """  // UNZIP4: one block, no exceptions, no FragmentedWindow (see to
     RarThrow();
 """
 
+# Прочие правки: файл → [(было, стало)]. Каждое «было» встречается в файле ровно один раз.
+PATCHES = {
+    "suballoc.cpp": [("""  uint AllocSize=t/FIXED_UNIT_SIZE*UNIT_SIZE+2*UNIT_SIZE;
+  if ((HeapStart=(byte *)malloc(AllocSize)) == NULL)
+  {
+    ErrHandler.MemoryError();
+    return false;
+  }
+""", """  // UNZIP4: model memory as large as ESP PSRAM allows, keeping a reserve (see tools/import_unrar.py).
+  // A smaller model decodes exactly while it fits; otherwise CRC32 shows the damage.
+  RarPpmReduced=false;
+  uint AllocSize;
+  for (;;)
+  {
+    AllocSize=t/FIXED_UNIT_SIZE*UNIT_SIZE+2*UNIT_SIZE;
+    if ((HeapStart=(byte *)rar_malloc_reserved(AllocSize)) != NULL)
+      break;
+    if (t<=0x100000)
+    {
+      ErrHandler.MemoryError();
+      return false;
+    }
+    t=(t-t/4)&~0xFFFFu;
+    if (t<0x100000)
+      t=0x100000;
+    RarPpmReduced=true;
+  }
+""")],
+    "unpackinline.cpp": [("""    if (Distance>MaxWinSize || !FirstWinDone)
+    {
+""", """    if (Distance>MaxWinSize || !FirstWinDone)
+    {
+      // UNZIP4: a reference beyond a reduced window comes from the far cache (unrar4.cpp).
+      if (Distance>MaxWinSize && RarFarCopy(Window,UnpPtr,WrPtr,MaxWinSize,Length,Distance))
+        return;
+""")],
+    "unpack50.cpp": [("""      WrPtr!=UnpPtr && WrapDown(WrPtr-UnpPtr)<WrapDown(WriteBorder-UnpPtr))
+    WriteBorder=WrPtr;
+}
+""", """      WrPtr!=UnpPtr && WrapDown(WrPtr-UnpPtr)<WrapDown(WriteBorder-UnpPtr))
+    WriteBorder=WrPtr;
+  RarFarFlush(Window,UnpPtr,WrPtr,MaxWinSize); // UNZIP4: far cache (unrar4.cpp)
+}
+""")],
+    "unpack30.cpp": [("""        WrPtr=WrittenBorder;
+        return;
+""", """        WrPtr=WrittenBorder;
+        RarFarFlush(Window,UnpPtr,WrPtr,MaxWinSize); // UNZIP4: far cache (unrar4.cpp)
+        return;
+"""), ("""  UnpWriteArea(WrittenBorder,UnpPtr);
+  WrPtr=UnpPtr;
+}
+""", """  UnpWriteArea(WrittenBorder,UnpPtr);
+  WrPtr=UnpPtr;
+  RarFarFlush(Window,UnpPtr,WrPtr,MaxWinSize); // UNZIP4: far cache (unrar4.cpp)
+}
+""")],
+    "unpack20.cpp": [("""    UnpIO->UnpWrite(&Window[WrPtr],UnpPtr-WrPtr);
+  WrPtr=UnpPtr;
+}
+""", """    UnpIO->UnpWrite(&Window[WrPtr],UnpPtr-WrPtr);
+  WrPtr=UnpPtr;
+  RarFarFlush(Window,UnpPtr,WrPtr,MaxWinSize); // UNZIP4: far cache (unrar4.cpp)
+}
+""")],
+}
+
+
+def patch(text: str, name: str, old: str, new: str) -> str:
+    """Заменить old на new (в файле концы строк LF или CRLF); old должен встретиться ровно раз."""
+    crlf = "\r\n" in text
+    if crlf:
+        old, new = old.replace("\n", "\r\n"), new.replace("\n", "\r\n")
+    assert text.count(old) == 1, (name, old[:60])
+    return text.replace(old, new)
+
 
 def main() -> int:
     if len(sys.argv) < 2:
@@ -70,6 +153,8 @@ def main() -> int:
                 assert text.count(INIT_OLD.replace("\n", "\r\n")) + text.count(INIT_OLD) == 1, "Unpack::Init"
                 text = text.replace(INIT_OLD.replace("\n", "\r\n"), INIT_NEW.replace("\n", "\r\n"))
                 text = text.replace(INIT_OLD, INIT_NEW)
+            for old, new in PATCHES.get(name, []):
+                text = patch(text, name, old, new)
             text = text.replace("throw std::bad_alloc();", "RarThrow();")
             assert "throw" not in text.replace("throw std::bad_alloc", "") or name == "unpack.hpp", name
             assert "catch" not in text.replace("catches", ""), name

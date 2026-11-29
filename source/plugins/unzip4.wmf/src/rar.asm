@@ -34,6 +34,8 @@ RK_ENTRY        EQU 2
 RK_DONE         EQU 3
 RK_END          EQU 4
 RK_ERROR        EQU 5
+RK_SEEK         EQU 6                   ; [смещение: 4] — подать архив снова с этого байта
+RAR_CAP_SEEK    EQU 1                   ; RBEGIN, байт возможностей: плагин умеет SEEK
 REF_DIR         EQU #01                 ; флаги записи ENTRY
 REF_UTF8        EQU #02
 REF_ENCRYPTED   EQU #04
@@ -43,7 +45,8 @@ REF_LINK        EQU #20
 REF_NO_CRC      EQU #40
 RCTL_EXTRACT    EQU 1                   ; байт управления: распаковать запись,
 RCTL_SKIP       EQU 2                   ; пропустить её,
-RCTL_EOF        EQU 4                   ; архив прочитан до конца
+RCTL_EOF        EQU 4                   ; архив прочитан до конца,
+RCTL_SEEKED     EQU 8                   ; вход перемотан по SEEK
 
 ; Имя расширения (для detect_format)
 ext_rar:        DB ".RAR",0
@@ -86,12 +89,14 @@ extract_rar:
                 call refill_input       ; первое окно архива
                 ret c
                 call set_input_window
-                call esp_link           ; RBEGIN [порция]
+                call esp_link           ; RBEGIN [порция][возможности]
                 jp c,.lost
                 ld hl,ESP_PIECE
                 ld (esp_args),hl
+                ld a,RAR_CAP_SEEK       ; плагин умеет SEEK (UNRAR4 1.1; 1.0 байт
+                ld (esp_args+2),a       ; не читает)
                 ld hl,esp_args
-                ld bc,2
+                ld bc,3
                 ld a,RAR_CMD_BEGIN
                 call Proto_Send
                 jp c,.lost
@@ -181,6 +186,8 @@ extract_rar:
                 jr z,.end
                 cp RK_ERROR
                 jr z,.error
+                cp RK_SEEK
+                jr z,.seek
                 call wc_escape          ; пока ничего: ESP распаковывает (или
                 jp z,.loop              ; «вхолостую» пропускает файл непрерывного
                 ld a,ERR_CANCELLED      ; архива — это бывает долго): Esc — отмена
@@ -193,6 +200,13 @@ extract_rar:
                 call acc_put
                 ret c
                 jp .loop
+.seek:          call rar_seek           ; вход — снова с байта, что просит ESP
+                ret c
+                ld a,RCTL_SEEKED        ; ответить «перемотал» (RCTL)
+                ld (rar_ctrl),a
+                xor a
+                ld (rar_eof),a          ; «вход кончился» — снова, когда дойдём
+                jr .after_wc
 .entry:         call rar_entry
                 ret c
                 jr .after_wc
@@ -251,6 +265,93 @@ rar_input:
                 ld de,(in_ptr)
                 or a
                 sbc hl,de
+                ret
+
+;------------------------------------------------------------------------
+; SEEK [смещение: 4]: ESP просит подать архив снова с этого байта. Так
+; бывает, когда словарь файла больше памяти ESP: первый проход только
+; запоминает дальние ссылки, второй распаковывает (unrar4.cpp, «Два
+; прохода»). Поток 0 заново встаёт на начало архива (FENTRY, GFILE), целые
+; секторы до смещения пропускает LOADNONE (данные не читаются, ядро только
+; проходит FAT), затем окно входа загружается с сектора смещения и
+; начинается с нужного байта. Запись идёт в потоке 1 (SAVE512) и этим не
+; задевается. C=1 — ошибка (записана).
+;------------------------------------------------------------------------
+rar_seek:
+                ld hl,ProtoBuf+3        ; смещение — из ProtoBuf (окно #C000)
+                ld de,seek_target
+                ld bc,4
+                ldir
+                xor a                   ; архив читается в потоке 0
+                call wc_select_stream
+                ld hl,archive_name
+                xor a
+                call make_query
+                call wc_fentry          ; найти архив заново
+                jr nz,1F
+                ld a,ERR_IO
+                jp fail_with
+1               call wc_gfile           ; поток — в начало архива
+                ld hl,(seek_target+1)   ; секторов до смещения: смещение >> 9
+                ld a,(seek_target+3)    ; (A:HL = смещение >> 8, ещё сдвиг)
+                srl a
+                rr h
+                rr l
+                ld (seek_sectors),hl
+                ld (seek_sectors+2),a
+.skip:          ld hl,(seek_sectors)    ; пропускать по 128 секторов
+                ld a,(seek_sectors+2)
+                or h
+                ld b,128
+                jr nz,2F                ; осталось ≥ 256 — целая порция
+                ld a,l
+                or a
+                jr z,.window            ; пропущено всё
+                cp 128
+                jr nc,2F
+                ld b,a                  ; меньше 128 — сколько осталось
+2               push bc
+                ld hl,0                 ; LOADNONE данные не копирует
+                call wc_load_none
+                pop bc
+                jr nc,3F
+                ld a,ERR_IO
+                jp fail_with
+3               ld hl,(seek_sectors)    ; осталось −= B
+                ld e,b
+                ld d,0
+                or a
+                sbc hl,de
+                ld (seek_sectors),hl
+                jr nc,.skip
+                ld hl,seek_sectors+2
+                dec (hl)
+                jr .skip
+.window:        ld hl,seek_target       ; позиция — начало сектора смещения
+                ld de,archive_position
+                call copy32
+                ld a,(seek_target)      ; остаток в секторе — 9 младших бит
+                ld (seek_rem),a
+                ld a,(seek_target+1)
+                and 1
+                ld (seek_rem+1),a
+                xor a
+                ld (archive_position),a
+                ld a,(archive_position+1)
+                and #FE
+                ld (archive_position+1),a
+                xor a
+                ld (refill_soft),a      ; ошибка чтения — сразу
+                call refill_input       ; окно: до двух секторов с этого места
+                ret c
+                ld hl,(seek_rem)        ; окно — с нужного байта
+                ld (input_index),hl
+                ld b,h
+                ld c,l
+                ld hl,archive_position
+                call add32_bc
+                call set_input_window
+                or a                    ; C=0
                 ret
 
 ;------------------------------------------------------------------------
@@ -410,6 +511,9 @@ rar_chunk_ptr:  DW 0
 rar_done_crc:   DD 0                    ; итог DONE: CRC32, размер, итог
 rar_done_size:  DD 0
 rar_done_status: DB 0
+seek_target:    DD 0                    ; SEEK: смещение в архиве
+seek_sectors:   DS 3                    ; сколько секторов ещё пропустить
+seek_rem:       DW 0                    ; смещение внутри сектора
 rar_mode:       DB 0                    ; 1 — архив RAR
 name_from_memory: DB 0                  ; read_entry_name: имя из памяти (RAR)
 name_mem_ptr:   DW 0
