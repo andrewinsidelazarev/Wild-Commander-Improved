@@ -9,25 +9,30 @@ Set-StrictMode -Version Latest
 $ProjectRoot = [IO.Path]::GetFullPath($PSScriptRoot)
 $BuildDir = Join-Path $ProjectRoot 'build'
 
-# sjasmplus не работает с путями вне ASCII: проект открывается через U:.
-if (-not (Test-Path -LiteralPath 'U:\Desktop' -PathType Container)) {
-    & subst.exe U: $env:USERPROFILE
-    if ($LASTEXITCODE -ne 0) { throw 'Failed to create U: ASCII path alias.' }
-}
-
 if (-not (Test-Path -LiteralPath $SjasmPlus -PathType Leaf)) {
     throw "Build tool not found: $SjasmPlus"
 }
 
-# Путь через U: считается от самого каталога плагина: зашитое имя проекта
-# ломало сборку из любой другой копии дерева, например из git worktree.
-$ProfileRoot = [IO.Path]::GetFullPath($env:USERPROFILE)
-if (-not $ProjectRoot.StartsWith($ProfileRoot, [StringComparison]::OrdinalIgnoreCase)) {
-    throw "Project must live inside the user profile for the U: alias: $ProjectRoot"
-}
-$ProjectAlias = 'U:' + $ProjectRoot.Substring($ProfileRoot.Length)
-if (-not (Test-Path -LiteralPath $ProjectAlias -PathType Container)) {
-    throw "U: does not expose the project: $ProjectAlias"
+# sjasmplus не работает с путями вне ASCII. Путь проекта в ASCII (например
+# E:\zx\…) берётся как есть (Claude, 28.11.2026: проект на E:, а не в профиле);
+# иначе проект открывается через U: — профиль пользователя.
+if ($ProjectRoot -notmatch '[^\x00-\x7F]') {
+    $ProjectAlias = $ProjectRoot
+} else {
+    if (-not (Test-Path -LiteralPath 'U:\Desktop' -PathType Container)) {
+        & subst.exe U: $env:USERPROFILE
+        if ($LASTEXITCODE -ne 0) { throw 'Failed to create U: ASCII path alias.' }
+    }
+    # Путь через U: считается от самого каталога плагина: зашитое имя проекта
+    # ломало сборку из любой другой копии дерева, например из git worktree.
+    $ProfileRoot = [IO.Path]::GetFullPath($env:USERPROFILE)
+    if (-not $ProjectRoot.StartsWith($ProfileRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Project must live inside the user profile for the U: alias: $ProjectRoot"
+    }
+    $ProjectAlias = 'U:' + $ProjectRoot.Substring($ProfileRoot.Length)
+    if (-not (Test-Path -LiteralPath $ProjectAlias -PathType Container)) {
+        throw "U: does not expose the project: $ProjectAlias"
+    }
 }
 
 New-Item -ItemType Directory -Path $BuildDir -Force | Out-Null

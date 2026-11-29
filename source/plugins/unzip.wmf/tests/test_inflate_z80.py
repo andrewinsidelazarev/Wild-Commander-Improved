@@ -16,7 +16,9 @@ INPUT_ADDRESS = 0x4000
 CONTROL_ADDRESS = 0x7E00
 STACK_ADDRESS = 0x7D00
 RETURN_SENTINEL = 0x7F00
-BREAKPOINT_HIT = 1 << 1
+BREAKPOINT_HIT = getattr(z80.Z80Machine, '_BREAKPOINT_HIT', 1 << 1)  # z80 1.2.0 — 1, 1.0b3 — 2
+# Без точки останова run() кончается концом кадра: в z80 1.0b3 — событие 1, в 1.2.0 — 8.
+END_OF_FRAME = getattr(z80.Z80Machine, '_END_OF_FRAME', 1)
 HISTORY_FILL = 0xA5
 
 
@@ -50,7 +52,7 @@ class InflateZ80Tests(unittest.TestCase):
             if event & BREAKPOINT_HIT:
                 self.assertEqual(machine.pc, RETURN_SENTINEL)
                 return
-            self.assertEqual(event, 1)
+            self.assertEqual(event, END_OF_FRAME)
         self.fail(f"превышен лимит Z80, PC=#{machine.pc:04X}")
 
     def run_valid(self, compressed: bytes, expected: bytes) -> None:

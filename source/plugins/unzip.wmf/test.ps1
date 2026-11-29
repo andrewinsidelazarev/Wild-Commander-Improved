@@ -1,25 +1,30 @@
 [CmdletBinding()]
-param([switch]$SkipPluginBuild)
+param(
+    [switch]$SkipPluginBuild,
+    [string]$SjasmPlus = 'U:\Desktop\sjasmplus\sjasmplus-1.21.0.win\sjasmplus.exe'
+)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-if (-not (Test-Path -LiteralPath 'U:\Desktop' -PathType Container)) {
-    & subst.exe U: $env:USERPROFILE
-    if ($LASTEXITCODE -ne 0) { throw 'Failed to create U: ASCII path alias.' }
-}
-
 $ProjectRoot = [IO.Path]::GetFullPath($PSScriptRoot)
-# Тот же расчёт пути через U:, что и в build.ps1: без зашитого имени проекта.
-$ProfileRoot = [IO.Path]::GetFullPath($env:USERPROFILE)
-if (-not $ProjectRoot.StartsWith($ProfileRoot, [StringComparison]::OrdinalIgnoreCase)) {
-    throw "Project must live inside the user profile for the U: alias: $ProjectRoot"
+# Тот же расчёт пути, что и в build.ps1: ASCII-путь — как есть, иначе через U:.
+if ($ProjectRoot -notmatch '[^\x00-\x7F]') {
+    $ProjectAlias = $ProjectRoot
+} else {
+    if (-not (Test-Path -LiteralPath 'U:\Desktop' -PathType Container)) {
+        & subst.exe U: $env:USERPROFILE
+        if ($LASTEXITCODE -ne 0) { throw 'Failed to create U: ASCII path alias.' }
+    }
+    $ProfileRoot = [IO.Path]::GetFullPath($env:USERPROFILE)
+    if (-not $ProjectRoot.StartsWith($ProfileRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Project must live inside the user profile for the U: alias: $ProjectRoot"
+    }
+    $ProjectAlias = 'U:' + $ProjectRoot.Substring($ProfileRoot.Length)
 }
-$ProjectAlias = 'U:' + $ProjectRoot.Substring($ProfileRoot.Length)
-$SjasmPlus = 'U:\Desktop\sjasmplus\sjasmplus-1.21.0.win\sjasmplus.exe'
 
 if (-not $SkipPluginBuild) {
-    & (Join-Path $ProjectRoot 'build.ps1')
+    & (Join-Path $ProjectRoot 'build.ps1') -SjasmPlus $SjasmPlus
     if ($LASTEXITCODE -ne 0) { throw 'Plugin build failed.' }
 }
 

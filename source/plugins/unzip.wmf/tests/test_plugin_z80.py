@@ -30,7 +30,9 @@ NAME_ADDRESS = 0x7800
 PANEL_ADDRESS = 0x7EA0
 STACK_ADDRESS = 0x7D00
 RETURN_SENTINEL = 0x7F00
-BREAKPOINT_HIT = 1 << 1
+BREAKPOINT_HIT = getattr(z80.Z80Machine, '_BREAKPOINT_HIT', 1 << 1)  # z80 1.2.0 — 1, 1.0b3 — 2
+# Без точки останова run() кончается концом кадра: в z80 1.0b3 — событие 1, в 1.2.0 — 8.
+END_OF_FRAME = getattr(z80.Z80Machine, '_END_OF_FRAME', 1)
 
 
 def put16(memory: memoryview, address: int, value: int) -> None:
@@ -427,7 +429,7 @@ class PluginZ80Tests(unittest.TestCase):
             machine.ticks_to_stop = 10_000_000
             event = machine.run()
             if not event & BREAKPOINT_HIT:
-                self.assertEqual(event, 1)
+                self.assertEqual(event, END_OF_FRAME)
                 continue
             if machine.pc == WC_API:
                 wc.handle(machine)
