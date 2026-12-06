@@ -529,7 +529,8 @@ class Groups(unittest.TestCase):
                  ('F4MENU.WMF', 0x13, 0, 'GROUP_MENU'),
                  ('BMPV.WMF', 0x00, ord('B'), 'GROUP_FILE'),
                  ('CHKDSK.WMF', 0x03, 0, 'GROUP_MENU'),
-                 ('FILE_CR.WMF', 0x11, 0, 'GROUP_MENU'),
+                 ('MENU.WMF', 0x11, 0, 'GROUP_MENU'),
+                 ('FILE_CR.WMF', 0x03, 0, 'GROUP_MENU'),
                  ('CLOCK.WMF', 0x02, 0, 'GROUP_SAVER'),
                  ('NEWAUTO.WMF', 0x06, 0, 'GROUP_AUTO'),
                  ('FILEX.WMF', 0x06, 0, 'GROUP_CORE'),
@@ -615,7 +616,8 @@ class SaveResult(unittest.TestCase):
     Z, C = 0x40, 0x01
     RENAME, DELFL = 74, 75
 
-    def save(self, renames, state=0, files=None, read_errors=(), modified=0, quiet=0, text=INI):
+    def save(self, renames, state=0, files=None, read_errors=(), modified=0, quiet=0, text=INI,
+             short_new=None, gfile_fail=False):
         """files — что лежит в каталоге WC до сохранения: имя → (размер, первый
         кластер) ('ini', 'new', 'old'); по умолчанию — один wc.ini (если
         state=0). Заглушки API ведут этот список: MKFILE заводит wc.new на
@@ -624,7 +626,8 @@ class SaveResult(unittest.TestCase):
         найденного (кластер +20/+26, размер +28). read_errors — имена, чей
         FENTRY по разу не читает каталог (Z и CF=1, как ядро). modified и
         quiet — признак правки и запись по вопросу при выходе; без сообщения
-        результат None. Плагин остаётся в self.plugin."""
+        результат None. short_new — секторов в цепочке wc.new (короче текста),
+        gfile_fail — GFILE отказывает (CF=1). Плагин остаётся в self.plugin."""
         self.plugin = p = Plugin(text)
         p.poke(S['INI_STATE'], state)
         p.poke(S['MODIFIED'], modified)
@@ -634,11 +637,15 @@ class SaveResult(unittest.TestCase):
         names = {S['INI_QUERY']: 'ini', S['INI_QUERY'] + 1: 'ini', S['NEW_QUERY']: 'new',
                  S['OLD_QUERY']: 'old', S['OLD_QUERY'] + 1: 'old'}
         disk = dict(files) if files is not None else ({'ini': (1, 5)} if state == 0 else {})
+        self.disk = disk
         failing = list(read_errors)
         found = []
 
         def ok(cpu):
             cpu.f = (cpu.f | Z) & ~C
+
+        def gfile(cpu):
+            cpu.f = cpu.f | C if gfile_fail else cpu.f & ~C
 
         def mkfile(cpu):
             disk['new'] = (p.peek16(S['NEW_SIZE']), 100)
@@ -693,7 +700,15 @@ class SaveResult(unittest.TestCase):
         def title_color(cpu):
             self.title.append(alt_a(cpu))
 
-        replies = {57: ok, 75: delfl, 72: mkfile, 59: fentry, 51: tentry, 62: ok, 49: ok,
+        def save512(cpu):
+            # SAVE512 возвращает HL за записанным (docs/02, API 48/49); цепочка
+            # wc.new короче текста — записано short_new секторов, A=#0F, CF=0.
+            sectors = cpu.b if short_new is None else min(cpu.b, short_new)
+            cpu.hl = cpu.hl + 512 * sectors & 0xFFFF
+            cpu.a = 0x0F
+            ok(cpu)
+
+        replies = {57: ok, 75: delfl, 72: mkfile, 59: fentry, 51: tentry, 62: gfile, 49: save512,
                    74: rename, 3: title_text, 4: title_color}
         shown = p.call_scripted('SAVE_INI', replies, S['SHOW_MESSAGE'], or_return=bool(quiet))
         done = [(names[hl], names[de]) for call, hl, de in p.api_calls if call == self.RENAME]
@@ -828,6 +843,39 @@ class SaveResult(unittest.TestCase):
         self.assertEqual(shown, S['MSG_SAVED'])
         self.assertEqual(deleted[0], 'new')
 
+    # 2026-12-06: прошлая замена отложила wc.ini в wc.old, а новый не встал и
+    # прежний не вернулся. wc.old без wc.ini — это прежний wc.ini: прежде
+    # повтор F2 удалял его как хвост и новый не ставил (INI_STATE=0 — «был,
+    # но не отложился»), и на диске не оставалось ни того, ни другого.
+    def test_old_copy_without_ini_stays_until_new_is_placed(self):
+        shown, renames, deleted = self.save([False, True],
+                                            files={'old': (300, 9), 'new': (300, 8)})
+        self.assertEqual(shown, S['MSG_SAVED'])
+        self.assertEqual(renames, [('ini', 'old'), ('new', 'ini')])
+        self.assertEqual(deleted, ['new', 'old'], 'wc.old удаляется только за новым на месте')
+        self.assertEqual(sorted(self.disk), ['ini'])
+
+    def test_old_copy_without_ini_comes_back_on_failure(self):
+        shown, renames, deleted = self.save([False, False, True],
+                                            files={'old': (300, 9), 'new': (300, 8)})
+        self.assertEqual(shown, S['MSG_FAILED'])
+        self.assertEqual(renames, [('ini', 'old'), ('new', 'ini'), ('old', 'ini')])
+        self.assertEqual(deleted, ['new'])
+        self.assertEqual(self.disk.get('ini'), (300, 9), 'прежний wc.ini вернулся на имя')
+
+    # 2026-12-06: отказ GFILE и цепочка wc.new короче текста — не «записан»:
+    # прежде wc.new с частью текста вставал на место wc.ini
+    def test_short_write_is_not_saved(self):
+        for kw in ({'short_new': 0}, {'short_new': 1}, {'gfile_fail': True}):
+            with self.subTest(**kw):
+                text = INI + b';' * 600                 # два сектора
+                shown, renames, deleted = self.save([True, True], text=text, **kw)
+                self.assertEqual(shown, S['MSG_FAILED'])
+                self.assertEqual(renames, [])
+                self.assertEqual(self.disk.get('ini'), (1, 5), 'wc.ini не тронут')
+                calls = [call for call, hl, de in self.plugin.api_calls]
+                self.assertEqual(49 in calls, 'gfile_fail' not in kw)
+
     # 2026-09-27: признак правки («*» и красный заголовок) снимает только
     # удачная запись; по вопросу при выходе удача — без «wc.ini saved».
 
@@ -877,9 +925,11 @@ class ReadIni(unittest.TestCase):
 
     Z, C = 0x40, 0x01
 
-    def read(self, size, read_ok=True):
+    def read(self, size, read_ok=True, chain=None, gfile_ok=True):
+        """chain — секторов в цепочке wc.ini (по умолчанию — по размеру)."""
         p = Plugin(INI)
         Z, C = self.Z, self.C
+        self.loads = []
 
         def ok(cpu):
             cpu.f = (cpu.f | Z) & ~C
@@ -888,10 +938,23 @@ class ReadIni(unittest.TestCase):
             cpu.f &= ~(Z | C)
             cpu.de, cpu.hl = 0, size
 
-        def load(cpu):
-            cpu.f = cpu.f & ~C if read_ok else cpu.f | C
+        def gfile(cpu):
+            cpu.f = cpu.f & ~C if gfile_ok else cpu.f | C
 
-        p.call_scripted('READ_INI', {57: ok, 59: found, 62: ok, 48: load})
+        def load(cpu):
+            # HL — за прочитанным; цепочка кончилась — A=#0F, CF=0 (docs/02)
+            self.loads.append(cpu.b)
+            if not read_ok:
+                cpu.a = 0xFF
+                cpu.f |= C
+                return
+            have = (size + 511) // 512 if chain is None else chain
+            sectors = min(cpu.b, have)
+            cpu.hl = cpu.hl + 512 * sectors & 0xFFFF
+            cpu.a = 0x0F if sectors >= have else 0
+            cpu.f &= ~C
+
+        p.call_scripted('READ_INI', {57: ok, 59: found, 62: gfile, 48: load})
         return p
 
     def test_read_error_marks_the_text_unreliable(self):
@@ -908,6 +971,35 @@ class ReadIni(unittest.TestCase):
         limit = S['TEXTMAX'] - 1                   # место под ноль за текстом
         self.assertEqual(self.read(limit).cpu.memory[S['INI_STATE']], 0)
         self.assertEqual(self.read(limit + 1).cpu.memory[S['INI_STATE']], 2)
+
+    # 2026-12-06: секторов — по размеру; отказ GFILE и цепочка короче размера
+    # (A=#0F, CF=0, HL не дошёл) — «не прочитался», а не текст с хвостом из
+    # прежнего содержимого буфера
+    def test_sectors_follow_the_size(self):
+        for size, sectors in ((1, 1), (511, 1), (512, 1), (513, 2), (S['TEXTMAX'] - 1, S['INISECT'])):
+            with self.subTest(size=size):
+                p = self.read(size)
+                self.assertEqual(self.loads, [sectors])
+                self.assertEqual(p.cpu.memory[S['INI_STATE']], 0)
+                self.assertEqual(len(p.text()), size)
+
+    def test_short_chain_is_unreliable(self):
+        for size, chain in ((513, 1), (100, 0), (S['TEXTMAX'] - 1, S['INISECT'] - 1)):
+            with self.subTest(size=size, chain=chain):
+                p = self.read(size, chain=chain)
+                self.assertEqual(p.cpu.memory[S['INI_STATE']], 3)
+                self.assertEqual(p.text(), b'')
+
+    def test_gfile_refusal_is_unreliable(self):
+        p = self.read(100, gfile_ok=False)
+        self.assertEqual(self.loads, [], 'после отказа GFILE поток не читается')
+        self.assertEqual(p.cpu.memory[S['INI_STATE']], 3)
+
+    def test_empty_file_is_not_read(self):
+        p = self.read(0)
+        self.assertEqual(self.loads, [])
+        self.assertEqual(p.cpu.memory[S['INI_STATE']], 0)
+        self.assertEqual(p.text(), b'')
 
     def entry(self, carry):
         p = Plugin(INI)
@@ -947,6 +1039,48 @@ class ReadIni(unittest.TestCase):
         p.call_scripted('SCREEN', {57: ok, 59: ok}, stop_at=S['OPEN_SCREEN'])
         self.assertEqual(p.cpu.memory[S['INI_STATE']], 1)
         self.assertEqual(p.cpu.memory[S['MODIFIED']], 0)
+
+
+class Titles(unittest.TestCase):
+    """2026-12-06: тип и название .WMF — только из прочитанного первого
+    сектора. Прежде отказ GFILE не проверялся, а пустая цепочка (A=#0F, HL
+    не сдвинулся) оставляла в SECTOR заголовок прежнего файла."""
+
+    def test_unread_header_gives_file_name(self):
+        p = Plugin(INI)
+        names = ('ALPHA.WMF', 'BETA.WMF', 'GAMMA.WMF')
+        p.add_plugins(names)
+        Z, C = 0x40, 0x01
+        stale = bytearray(512)
+        stale[165:170], stale[197] = b'Stale', 0x03
+        p.cpu.memory[S['SECTOR']:S['SECTOR'] + 512] = stale
+        header = bytearray(512)
+        header[165:170], header[197] = b'Alpha', 0x03
+        current = []
+
+        def fentry(cpu):
+            current.append(bytes(p.cpu.memory[cpu.hl + 1:cpu.hl + 14]).split(b'\0')[0])
+            cpu.f &= ~(Z | C)
+            cpu.hl, cpu.de = 600, 0
+
+        def gfile(cpu):
+            cpu.f = cpu.f | C if current[-1] == b'BETA.WMF' else cpu.f & ~C
+
+        def load(cpu):
+            if current[-1] == b'ALPHA.WMF':
+                p.cpu.memory[cpu.hl:cpu.hl + 512] = header
+                cpu.hl += 512
+            cpu.a = 0x0F                                # GAMMA: цепочка пуста
+            cpu.f &= ~C
+
+        p.call_scripted('READ_TITLES', {59: fentry, 62: gfile, 48: load})
+        types = {n: p.cpu.memory[p.record(n) + S['PTYPE']] for n in names}
+        self.assertEqual(types, {'ALPHA.WMF': 3, 'BETA.WMF': 0xFF, 'GAMMA.WMF': 0xFF})
+        for name, title in zip(names, (b'Alpha', b'BETA.WMF', b'GAMMA.WMF')):
+            at = p.record(name) + S['PTITLE']
+            self.assertEqual(bytes(p.cpu.memory[at:at + 20]).split(b'\0')[0].rstrip(b' '), title)
+        loads = [call for call, hl, de in p.api_calls if call == 48]
+        self.assertEqual(len(loads), 2, 'после отказа GFILE поток не читается')
 
 
 class CommentKeys(unittest.TestCase):
@@ -1595,6 +1729,7 @@ class Twice(unittest.TestCase):
 
         def load(cpu):
             cpu.memory[cpu.hl:cpu.hl + len(text)] = text
+            cpu.hl = cpu.hl + 512 * cpu.b & 0xFFFF     # HL — за прочитанным
             cpu.f &= ~C
 
         replies = defaultdict(lambda: ok, {57: ok, 59: found, 62: ok, 48: load})

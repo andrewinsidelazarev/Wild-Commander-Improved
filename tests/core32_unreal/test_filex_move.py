@@ -490,5 +490,135 @@ class SourceDelete(unittest.TestCase):
         self.assertEqual((tree.source_links(), tree.links(tree.dst, tree.sub)), (0, 1))
 
 
+# Claude - 2026-12-05 - begin
+class DestinationSearch(unittest.TestCase):
+    """Назначение MOVE ищется одним проходом — запись любого типа; прежде два
+    (того же типа, что источник, затем другого), и ещё раз имя проверял ENTREZ
+    при создании ссылки — теперь его проверку снимает NAME_TAKEN ядра, а
+    операнд-признак после MOVE всегда нулевой. Новая ссылка ложится в серию
+    удалённых записей каталога назначения (DIR_SLOT)."""
+
+    def count_reads(self, tree, lba):
+        reads = []
+        read = tree.callbacks[tree.core('RDDSE')]
+
+        def counting():
+            if tree.position == lba:
+                reads.append(lba)
+            read()
+        tree.callbacks[tree.core('RDDSE')] = counting
+        return reads
+
+    def flag(self, tree):
+        return tree.mem[tree.core('NAME_TAKEN') + 1]
+
+    def test_new_name_reads_destination_two_times_less(self):
+        # Чтения сектора DST: «..» назначения (каталог не переносится в
+        # своего потомка), поиск назначения, PLAIN_ALIAS (свободно ли
+        # короткое SUB), запись в SVHDFL, поиск новой ссылки FILEX и сверка её
+        # контекста перед правкой — 6. Прежде ещё поиск другого типа и
+        # проверка имени в ENTREZ.
+        tree = Tree()
+        reads = self.count_reads(tree, tree.lba(tree.dst))
+        self.assertEqual(tree.move(), FX['FILEX_STATUS_OK'])
+        self.assertEqual((tree.links(tree.src, tree.sub), tree.links(tree.dst, tree.sub)), (0, 1))
+        self.assertEqual(len(reads), 6)
+        self.assertEqual(self.flag(tree), 0, 'признак «имя свободно» остался')
+
+    def test_other_type_in_destination_is_refused(self):
+        # «..» назначения и один поиск; прежде поиск того же типа (не нашёл)
+        # и второй — другого.
+        tree = Tree()
+        tree.put_dir(tree.dst, 0, [entry(b'SUB        ', 0, 0x20)])      # файл SUB
+        before = bytes(tree.disk)
+        reads = self.count_reads(tree, tree.lba(tree.dst))
+        self.assertEqual(tree.move(), FX['FILEX_STATUS_EXISTS'])
+        self.assertEqual(bytes(tree.disk), before)
+        self.assertEqual(len(reads), 2, 'назначение искалось не одним проходом')
+        self.assertEqual(self.flag(tree), 0)
+
+    def test_same_type_without_replace_is_refused(self):
+        tree = Tree()
+        tree.put_dir(tree.dst, 0, [entry(b'SUB        ', tree.sub + 1)])
+        before = bytes(tree.disk)
+        self.assertEqual(tree.move(), FX['FILEX_STATUS_EXISTS'])
+        self.assertEqual(bytes(tree.disk), before)
+
+    def test_flag_is_cleared_when_create_fails(self):
+        # Нет места: ENTREZ прошёл, SVHDFL отказал — признак снят.
+        tree = Tree()
+        names = [entry(b'D%02d        ' % i, 0, 0x20) for i in range(14)]
+        tree.put_dir(tree.dst, 0, names)
+        for cluster in range(2, tree.limit):
+            if tree.fat(cluster) == 0:
+                tree.set_fat(cluster, 0x0FFFFFFF)
+        self.assertEqual(tree.move(), FX['FILEX_STATUS_NO_SPACE'])
+        self.assertEqual(self.flag(tree), 0)
+
+    def test_link_takes_deleted_run(self):
+        # DST: «.», «..», удалённая одиночная, живая, две удалённые подряд,
+        # живая. Ссылке SUB (LFN и короткая) нужна серия из двух — 4 и 5.
+        tree = Tree()
+        deleted = b'\xE5' + bytes(31)
+        keep = [entry(b'KEEP1   BIN', 0, 0x20), entry(b'KEEP2   BIN', 0, 0x20)]
+        tree.put_dir(tree.dst, 0, [deleted, keep[0], deleted, deleted, keep[1]])
+        self.assertEqual(tree.move(), FX['FILEX_STATUS_OK'])
+        start = tree.lba(tree.dst) * 512
+        records = [bytes(tree.disk[start + 32 * i:start + 32 * i + 32]) for i in range(16)]
+        self.assertEqual(records[2][0], 0xE5, 'одиночный удалённый слот занят')
+        self.assertEqual(records[3], keep[0])
+        self.assertEqual(records[4][11], 0x0F, 'LFN ссылки не в серии')
+        self.assertEqual(records[5][:3], b'SUB')
+        self.assertEqual(records[6], keep[1])
+        self.assertEqual(records[7][0], 0, 'каталог вырос')
+        self.assertEqual((tree.links(tree.src, tree.sub), tree.links(tree.dst, tree.sub)), (0, 1))
+        self.assertEqual(tree.dotdot(tree.sub), tree.dst)
+
+
+class DestinationEnd(unittest.TestCase):
+    """Ссылка ложится в последний слот сектора DST, маркер конца — в первый
+    слот следующего кластера каталога (там старая запись K0000091.BIN за
+    прежним концом). Следующий сектор читается и получает ноль до записи
+    сектора со ссылкой. Прежде он читался после неё: отказ чтения давал
+    MEDIA, когда ссылка уже лежала, — на каталог смотрели две записи, а за
+    ссылкой оживала старая (Codex, 2026-12-05)."""
+
+    def tree(self):
+        tree = Tree()
+        tree.extra = tree.sub + 1
+        tree.set_fat(tree.dst, tree.extra)
+        tree.set_fat(tree.extra, 0x0FFFFFFF)
+        p.h.put32(tree.mem, tree.core('FSTFRC'), tree.extra + 1)
+        tree.put_dir(tree.dst, 0, [entry(b'K%07dBIN' % i, 0, 0x20) for i in range(13)])
+        start = tree.lba(tree.extra) * 512
+        tree.disk[start:start + 512] = entry(b'K0000091BIN', 0, 0x20) + bytes(480)
+        return tree
+
+    def test_marker_in_next_cluster(self):
+        tree = self.tree()
+        self.assertEqual(tree.move(dest=b'one'), FX['FILEX_STATUS_OK'])
+        start = tree.lba(tree.dst) * 512
+        self.assertEqual(tree.disk[start + 15 * 32 + 11] & 0x10, 0x10, 'ссылка не в последнем слоте')
+        self.assertEqual(tree.disk[tree.lba(tree.extra) * 512], 0, 'нет маркера конца')
+        self.assertEqual((tree.links(tree.src, tree.sub), tree.links(tree.dst, tree.sub)), (0, 1))
+
+    def test_unreadable_next_sector_changes_nothing(self):
+        tree = self.tree()
+        bad = tree.lba(tree.extra)
+
+        def read():
+            if tree.position == bad:
+                tree.mem[tree.core('ABT')] = 1
+                p.ret(tree.cpu)
+            else:
+                tree.transfer(False)
+        tree.callbacks[tree.core('RDDSE')] = read
+        before = bytes(tree.disk)
+        self.assertEqual(tree.move(dest=b'one'), FX['FILEX_STATUS_MEDIA'])
+        self.assertEqual(bytes(tree.disk), before, 'отказ, а диск изменился')
+        self.assertNotIn(tree.lba(tree.dst), tree.writes_to, 'сектор ссылки писался')
+# Claude - 2026-12-05 - end
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

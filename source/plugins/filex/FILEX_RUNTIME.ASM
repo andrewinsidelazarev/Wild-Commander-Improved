@@ -1870,11 +1870,22 @@ FILEX_MOVE_WORKER:
         CALL FILEX_VALIDATE_MOVE_ANCESTRY
         RET NZ
 
+; Claude - 2026-12-05 - begin
+        ; Назначение ищется одним проходом — запись любого типа (как в
+        ; драйвере FAT32 с 2026-12-01). Прежде два: того же типа, что
+        ; источник, затем (не нашлось) другого; и ещё раз имя проверял ENTREZ
+        ; при создании ссылки — теперь не проверяет (NAME_TAKEN). При нулевой
+        ; маске типов отказ чтения — NZ и CF=1 (FIND_IO_ERROR ядра): ловится
+        ; до разбора найденного.
         CALL FILEX_SET_DEST_DIRECTORY
         LD HL,(FILEX_DEST_QUERY)
         XOR A:LD (@WDOS.ABT),A
-        CALL @WDOS.SRHDRN
+        CALL FILEX_FIND_ANY_TYPE
+        JR C,.destination_media
         JR Z,.destination_not_found
+        LD HL,(FILEX_DEST_QUERY)
+        LD A,(@WDOS.ENTRY+11):XOR (HL):AND #10
+        LD A,FILEX_STATUS_EXISTS:JR NZ,.exists  ; другого типа: заменять нельзя
         LD DE,FILEX_DEST_CONTEXT
         CALL FILEX_CAPTURE_FOUND
         RET NZ
@@ -1883,26 +1894,28 @@ FILEX_MOVE_WORKER:
         LD A,(IY+FILEX_P_FLAGS):BIT 0,A
         LD A,FILEX_STATUS_EXISTS:RET Z
         JP FILEX_MOVE_REPLACE
+.exists:
+        OR A
+        RET
 
 .destination_not_found:
         LD A,(@WDOS.ABT):OR A
-        LD A,FILEX_STATUS_MEDIA:RET NZ
-        ; Проверить collision с объектом противоположного типа в том же FAT namespace.
-        LD HL,(FILEX_DEST_QUERY)
-        LD A,(HL):XOR #10:LD (HL),A
-        PUSH HL
-        XOR A:LD (@WDOS.ABT),A
+        JP Z,FILEX_MOVE_CREATE
+.destination_media:
+        LD A,FILEX_STATUS_MEDIA:OR A
+        RET
+
+; SRHDRN без разбора типа (FIND_TYPE_MASK = 0, как ENTREZ_ANY_TYPE ядра).
+; Вход и выход — как у SRHDRN: NZ, CF=0 — найдено (ENTRY — запись, BC — её
+; место); Z — нет; NZ, CF=1 — отказ чтения.
+FILEX_FIND_ANY_TYPE:
+        XOR A:LD (@WDOS.FIND_TYPE_MASK+1),A
         CALL @WDOS.SRHDRN
-        POP HL
         PUSH AF
-        LD A,(HL):XOR #10:LD (HL),A
+        LD A,#10:LD (@WDOS.FIND_TYPE_MASK+1),A
         POP AF
-        JR Z,.create_new
-        LD A,FILEX_STATUS_EXISTS:OR A:RET
-.create_new:
-        LD A,(@WDOS.ABT):OR A
-        LD A,FILEX_STATUS_MEDIA:RET NZ
-        JP FILEX_MOVE_CREATE
+        RET
+; Claude - 2026-12-05 - end
 
 FILEX_MOVE_SUCCESS:
         LD HL,1:LD (FILEX_RESULT),HL
@@ -2088,7 +2101,17 @@ FILEX_CREATE_DESTINATION_LINK:
         LD HL,(FILEX_DEST_QUERY)
         INC HL
         XOR A:LD (@WDOS.ABT),A
+; Claude - 2026-12-05 - begin
+        ; Зовёт только MOVE_CREATE сразу после поиска назначения любого типа,
+        ; который имени не нашёл (MOVE_WORKER): ENTREZ не ищет его ещё раз
+        ; (NAME_TAKEN ядра снимает операнд сам; здесь — на случай, если ENTREZ
+        ; до проверки не дошёл).
+        INC A:LD (@WDOS.NAME_TAKEN+1),A
         CALL @WDOS.SVHDFL
+        PUSH AF
+        XOR A:LD (@WDOS.NAME_TAKEN+1),A
+        POP AF
+; Claude - 2026-12-05 - end
         JR NZ,.failed
         XOR A
         RET

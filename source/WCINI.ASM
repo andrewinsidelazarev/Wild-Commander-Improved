@@ -102,6 +102,7 @@ TXT1    EQU #848D
 TXT2    EQU #84A6
 F2TXT   EQU #84B8
 F4TXT   EQU #84D0
+F9TXT   EQU @F9TXT                      ; подпись F9 (WCVLS), с 2026-12-06
 SER13D  EQU #92FD
 LDPL2   EQU #9741
 PLGCL   EQU #9865
@@ -438,6 +439,8 @@ EDTPR   PUSH IX
         SUB #11:JR Z,F2PR
         DEC A:JR Z,F2PR
         LD DE,F4TXT
+        CP #16-#12:JR C,F2PR             ; #13..#15 — F4
+        LD DE,F9TXT                      ; #16..#17 — F9 (Claude, 2026-12-06)
 F2PR    LD BC,6:LDIR
         POP AF
         POP IX
@@ -1810,3 +1813,74 @@ TREE_STOP
         LD B,255
         RET
 ; Claude - 2026-09-26 - end
+
+; Claude - 2026-12-06 - begin
+; Код возврата плагина (WCVW: Pf после NYAU, TOAJT после AJT из F10): 3 —
+; перечитать обе панели, как прежде; 5 — перейти к объекту (поиск файлов
+; FIND.WMF). Прочие коды — без изменений, A цел.
+;
+; Запрос перехода лежит в странице входа плагина (+35), его адрес в окне
+; #8000 — слово заголовка +228 (0 — запроса нет, код 5 ничего не делает).
+; Формат: путь, #FF, имя объекта, 0. Путь «N:\КАТ\ПОДКАТ\» — от корня
+; устройства N (заменяет путь панели), «КАТ\ПОДКАТ\» — от текущей папки
+; панели (дописывается к её пути), пустой — объект в текущей папке. Имя — как
+; в панели (API 58). Панель идёт по пути процедурой SIMUL (ею восстанавливаются
+; пути при старте; каталога нет — корень), затем курсор встаёт на объект; если
+; его нет — остаётся в начале списка. Заголовок запущенного плагина — в LOBU
+; (PLGE), копия запроса — за ним, в LOBU+#100. База страниц запущенного — в
+; #7F15 (её ставит пролог запуска, а с PLM — менеджер): копия LOBU+0 при
+; первом запуске через PLM ещё «не загружен» (#FF), плагин подгружен после
+; PLGE, и запрос читался из чужой страницы.
+RUN_PG  EQU #7F15
+GO_BUF  EQU LOBU+#100
+GO_LEN  EQU #400                         ; не больше: путь панели и имя — с запасом
+        ASSERT GO_BUF+GO_LEN <= LOBU+#1000
+PLUGIN_RESULT
+        CP 3:JP Z,@PLUGIN_REFRESH_BOTH
+        CP 5:RET NZ
+        LD HL,(LOBU+228)
+        LD A,H:OR L:JP Z,GO_DONE
+        SET 6,H                          ; страница плагина — в окне #C000
+        PUSH HL
+        LD A,(RUN_PG):LD HL,LOBU+35:ADD A,(HL):ADD A,@WCVW.PLGPG
+        CALL MNGC
+        POP HL
+        LD DE,GO_BUF,BC,GO_LEN:LDIR
+        CALL MNGP                        ; страница путей #F7 — в окне #C000
+        LD L,(IX+32):LD H,(IX+33)        ; от текущей папки: к концу пути
+        LD A,(GO_BUF+1):CP ":":JR NZ,GO_REL
+        LD L,(IX+30):LD H,(IX+31)        ; от корня: вместо пути
+GO_REL  LD A,H:ADD A,high #C000:LD D,A:LD E,L
+        LD HL,GO_BUF
+GO_PATH LD A,(HL):LDI:INC A:JR NZ,GO_PATH       ; по #FF включительно
+        LD (GO_NAME+1),HL
+        LD A,(GO_BUF):INC A:JR Z,GO_FIND        ; путь пуст — каталог тот же
+        LD L,(IX+30):LD A,(IX+31):ADD A,high #C000:LD H,A
+        CALL SIMUL
+GO_FIND LD HL,0                          ; номер записи панели от 0
+GO_NEXT LD E,(IX+18):LD D,(IX+19)
+        OR A:SBC HL,DE:ADD HL,DE:JR NC,GO_DONE  ; объекта в каталоге нет
+        PUSH HL
+        CALL GETen                       ; DE — признак записи, за ним имя
+        INC DE
+GO_NAME LD HL,0
+GO_CMP  LD A,(DE):CP (HL):JR NZ,GO_SKIP
+        INC DE:INC HL
+        OR A:JR NZ,GO_CMP
+        POP HL
+; Запись в первой странице списка — строка номер+1 от начала; дальше — нижняя
+; строка панели (строк — как в MEL).
+        LD A,(IX+5):SUB 2:SUB (IX+10)
+        LD C,A:LD B,0
+        OR A:SBC HL,BC:JR NC,GO_LOW
+        ADD HL,BC:LD A,L:INC A
+        LD HL,0:JR GO_SET
+GO_LOW  INC HL:LD A,C
+GO_SET  LD (IX+12),A
+        LD (IX+16),L:LD (IX+17),H
+        CALL WLIT                        ; и STUS: строка информации — заново
+        JR GO_DONE
+GO_SKIP POP HL:INC HL:JR GO_NEXT
+GO_DONE XOR A
+        RET
+; Claude - 2026-12-06 - end

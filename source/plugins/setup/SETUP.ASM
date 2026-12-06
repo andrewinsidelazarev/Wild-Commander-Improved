@@ -243,14 +243,32 @@ READ_INI:
         ADD HL,DE
         JR NC,.too_long
         LD (FILE_LEN),HL
+; Claude - 2026-12-06 - begin
+        ; Секторов — по размеру файла, и прочитано всё, только если LOAD512
+        ; вернул HL = INIBUF + 512 * секторов: прежде отказ GFILE не
+        ; проверялся, а цепочка короче размера (A=#0F, CF=0) давала текст с
+        ; хвостом из прежнего содержимого буфера — и F2 записал бы его.
         LD A,API_GFILE
-        CALL WLD
-        LD HL,INIBUF
-        LD B,INISECT                            ; хвост сектора — в SECTOR
-        LD A,API_LOAD512
         CALL WLD
         LD A,3                                  ; 3 — не прочитался: текст недостоверен,
         JR C,.refuse                            ; поверх исправного файла его не пишем
+        LD HL,(FILE_LEN)
+        LD A,H
+        OR L
+        JR Z,.read                              ; пустой — читать нечего
+        CALL SECTORS                            ; хвост сектора — в SECTOR
+        PUSH DE
+        LD A,API_LOAD512
+        CALL WLD
+        POP DE
+        LD A,3
+        JR C,.refuse
+        OR A
+        SBC HL,DE
+        LD A,3
+        JR NZ,.refuse                           ; цепочка кончилась раньше размера
+.read:
+; Claude - 2026-12-06 - end
         LD HL,(FILE_LEN)                        ; конец текста — по размеру файла,
         LD DE,INIBUF                            ; а не по прочитанным секторам:
         ADD HL,DE                               ; хвост сектора — не текст
@@ -867,16 +885,22 @@ SAVE_INI:
         JP Z,.failed
         LD A,API_GFILE
         CALL WLD
+; Claude - 2026-12-06 - begin
+        ; Отказ GFILE и цепочка короче текста (SAVE512: A=#0F, CF=0, HL — за
+        ; записанным) — не «записан»: прежде wc.new с частью текста вставал
+        ; на место wc.ini.
+        JP C,.failed
         LD HL,(NEW_SIZE)
-        DEC HL
-        LD A,H
-        SRL A
-        INC A
-        LD B,A                                  ; секторов с округлением вверх
-        LD HL,INIBUF
+        CALL SECTORS
+        PUSH DE
         LD A,API_SAVE512
         CALL WLD
+        POP DE
         JP C,.failed
+        OR A
+        SBC HL,DE
+        JP NZ,.failed
+; Claude - 2026-12-06 - end
 ; Замена с запасной копией: прежний wc.ini сначала откладывается в wc.old, новый
 ; встаёт на его имя, и только потом wc.old удаляется. Если новый встать не
 ; смог, делается попытка вернуть wc.old на место, и выводится «wc.ini was NOT
@@ -915,10 +939,17 @@ SAVE_INI:
         ; двух записей освободит данные другой (аудит Codex, R14-1).
         CP #FF:JR Z,.check_disk
 ; Claude - 2026-09-26 - end
-        LD A,(INI_STATE)
-        OR A
-        JR Z,.failed                            ; прежний был, но не отложился (обычно
-                                                ; цел; сбои носителя в RENAME — см. выше)
+; Claude - 2026-12-06 - begin
+        ; Не отложился: есть ли wc.ini сейчас? Прежде это решал INI_STATE (был
+        ; ли файл при чтении), и после прошлой неудачной замены (wc.ini уже в
+        ; wc.old, новый не встал и не вернулся) повтор F2 не ставил новый
+        ; файл никогда, а хвост wc.old перед этим удалялся — с прежним текстом.
+        LD HL,INI_QUERY
+        LD A,API_FENTRY
+        CALL WLD
+        JR NZ,.failed                           ; есть и остался — новый не ставим
+        JR C,.failed                            ; каталог не прочитался
+; Claude - 2026-12-06 - end
 .aside:
         LD HL,NEW_QUERY
         LD DE,INI_QUERY+1
@@ -984,7 +1015,11 @@ SAVE_INI:
 ; INIBUF. У двух пустых файлов первый кластер 0 у обоих — это тоже Z: ложный,
 ; но безопасный отказ (SETUP пустых wc.* не создаёт; на исключение для нуля
 ; места в плагине нет).
+; С 2026-12-06 wc.old без wc.ini — не хвост: это прежний wc.ini, если прошлая
+; замена не встала на имя и не вернулась. Он остаётся (NZ, CF=0) и удаляется,
+; только когда новый встанет на имя; не встанет — возвращается на имя wc.ini.
 TAIL_ON_INI_CHAIN:
+        LD (TAIL_AT),HL
         LD DE,ENTRYBUF                          ; запись хвоста
         CALL .entry
         RET NC                                  ; не прочитан (Z) или хвоста нет (NZ)
@@ -993,7 +1028,15 @@ TAIL_ON_INI_CHAIN:
         CALL .entry
         JR C,.both
         RET Z                                   ; wc.ini не прочитан: не удалять
-        SCF                                     ; wc.ini нет: NZ, CF=1 — удалять
+        LD HL,(TAIL_AT)                         ; wc.ini нет
+        LD DE,OLD_QUERY
+        OR A
+        SBC HL,DE
+        JR Z,.keep
+        SCF                                     ; wc.new: NZ, CF=1 — удалять
+        RET
+.keep:
+        OR 1                                    ; wc.old: NZ, CF=0 — оставить
         RET
 .both:
         LD HL,ENTRYBUF+20
@@ -1032,6 +1075,27 @@ TAIL_ON_INI_CHAIN:
         ASSERT high (ENTRYBUF+26) == high (ENTRYBUF+20), кластер записи пересёк страницу
         ASSERT high (ENTRYBUF+32+26) == high (ENTRYBUF+32+20), кластер записи пересёк страницу
 ; Claude - 2026-09-26 - end
+
+; Claude - 2026-12-06 - begin
+; HL — размер текста в INIBUF (1..TEXTMAX-1). Выход: B — секторов с
+; округлением вверх, HL = INIBUF, DE = INIBUF + 512 * B — таким LOAD512 и
+; SAVE512 вернут HL, если передали всё.
+SECTORS:
+        DEC HL
+        LD A,H
+        SRL A
+        INC A
+        LD B,A
+        ADD A,A
+        ADD A,high INIBUF
+        LD D,A
+        LD E,low INIBUF
+        LD HL,INIBUF
+        RET
+        ASSERT high INIBUF + 2*INISECT <= #FF
+TAIL_AT:
+        DW 0                                    ; запрос хвоста TAIL_ON_INI_CHAIN
+; Claude - 2026-12-06 - end
 
 NEW_MAKE:
         DB #00                                  ; атрибут
@@ -2288,11 +2352,21 @@ READ_TITLES:
         JR Z,.untitled
         LD A,API_GFILE
         CALL WLD
+; Claude - 2026-12-06 - begin
+        ; Отказ GFILE и пустая цепочка (A=#0F, HL не сдвинулся) — заголовка
+        ; нет: прежде в SECTOR оставалось прежнее, и запись брала чужие тип и
+        ; название.
+        JR C,.untitled
         LD HL,SECTOR
         LD B,1
         LD A,API_LOAD512
         CALL WLD
         JR C,.untitled
+        LD DE,SECTOR+512
+        OR A
+        SBC HL,DE
+        JR NZ,.untitled
+; Claude - 2026-12-06 - end
         LD HL,(TITLEPTR)
         LD DE,PTYPE
         ADD HL,DE

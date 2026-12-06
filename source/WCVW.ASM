@@ -697,7 +697,7 @@ ALPL    LD A,(LOBU+197)
         LD HL,LOBU+198
         CP C:RET Z
         CP #11:JR C,MIMI
-        CP #16:CALL C,WCINI.EDTPR
+        CP #18:CALL C,WCINI.EDTPR       ; подпись F2, F4 или F9 (#16..#17)
 ; Хвост (запуск #01 после ручной загрузки и установка #06 сразу при старте)
 ; живёт в MD20: здесь нет ни байта, граница WCVW проверяется точно.
 MIMI    JP @ALPL_TAIL
@@ -850,8 +850,10 @@ PSEXE   LD A,PLHPG:CALL MNGC
         CP 2:JR Z,TOAJT
         CP 3:JR NZ,PSER
 TOAJT   LD A,3:CALL AJT
-        CP 3:CALL Z,@PLUGIN_REFRESH_BOTH
-        RET
+        ; Коды возврата 3 (обновить панели) и 5 (перейти к объекту) —
+        ; WCINI.PLUGIN_RESULT (Claude, 2026-12-06); длина прежняя.
+        JP WCINI.PLUGIN_RESULT
+        DS 3,0
 ;-------
 PSER    LD HL,TER3:JP WCFX.ERR0
 ;---------------------------------------
@@ -989,7 +991,7 @@ PLGE    EX DE,HL:ADD HL,BC
         LD HL,(LOBU+161)
         OR A:SBC HL,BC:JR C,PF
 
-Pf      CALL NYAU:CP 3:CALL Z,@PLUGIN_REFRESH_BOTH
+Pf      CALL NYAU:CALL WCINI.PLUGIN_RESULT:NOP:NOP      ; коды 3 и 5
 
         EI:HALT
         RET

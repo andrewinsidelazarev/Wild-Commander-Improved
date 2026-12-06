@@ -78,7 +78,8 @@ ID_ALIAS_RESET                EQU 63
 ID_ALIAS_ADD                  EQU 64
 ID_ALIAS_SCAN                 EQU 65
 ID_FILE_START_CHECK           EQU 66
-ID_COUNT                      EQU 67
+ID_DIR_NEXT_MARKER            EQU 67           ; Claude - 2026-12-05
+ID_COUNT                      EQU 68
 ; Claude - 2026-09-27 - end
         ELSE
 ID_ZERO_CLUSTER_TAIL          EQU 26
@@ -177,7 +178,15 @@ ID_ALIAS_SCAN                 EQU 55
 ; (ABT=#FE, EOC=#FF); CF=0 — нет.
 ID_FILE_START_CHECK           EQU 56
 ; Claude - 2026-10-10 - end
-ID_COUNT                      EQU 57
+; Claude - 2026-12-05 - begin
+; DIR_END ядра (SVHDFL): записи легли до последнего слота сектора LOBU, сектор
+; ещё не записан, цепочка каталога не кончилась (EOC=0). Маркер конца — в
+; первый слот следующего сектора: сначала его чтение (LOBU2) и запись нуля,
+; сектор с записью ядро пишет последним. Z, DE:HL — номер сектора с записью;
+; NZ, A=#FF — отказ чтения или записи, сектор с записью не писался.
+ID_DIR_NEXT_MARKER            EQU 57
+; Claude - 2026-12-05 - end
+ID_COUNT                      EQU 58
 ; Claude - 2026-09-27 - end
         ENDIF
 ; Claude - 2026-09-27 - begin

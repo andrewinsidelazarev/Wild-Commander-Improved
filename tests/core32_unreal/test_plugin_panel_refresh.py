@@ -102,10 +102,17 @@ def main():
     core = runtime_image.core_image()
     raw = sym['WDOS.DR1'] - 0x4000
     assert boot[sym['WDOS.CORE32']-0x6000:][:len(core) - raw] == core[raw:]
+    # С 2026-12-06 оба места зовут общий обработчик кодов 3 и 5
+    # (WCINI.PLUGIN_RESULT): из F10 — JP, после NYAU — CALL; длина прежняя.
+    handler = sym['WCINI.PLUGIN_RESULT']
+    at = handler - 0x6000
+    assert boot[at:at+5] == b'\xFE\x03\xCA\xF2\x5B'           # CP 3:JP Z,#5BF2
+    target = handler.to_bytes(2, 'little')
     sites = (sym['WCVW.TOAJT']+5, sym['WCVW.Pf']+3)
-    for site in sites:
+    for site, call in zip(sites, (b'\xC3' + target + b'\x00\x00',
+                                  b'\xCD' + target + b'\x00\x00')):
         offset = site - 0x6000
-        assert boot[offset:offset+5] == b'\xFE\x03\xCC\xF2\x5B'
+        assert boot[offset:offset+5] == call, (hex(site), boot[offset:offset+5].hex())
         for panel, other in ((0x7EA0, 0x7EC4), (0x7EC4, 0x7EA0)):
             for result in (0, 1, 2, 3, 4):
                 cpu = installed_cpu(sym, boot)

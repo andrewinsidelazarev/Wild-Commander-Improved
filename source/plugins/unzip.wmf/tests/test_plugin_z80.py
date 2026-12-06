@@ -870,11 +870,15 @@ class PluginZ80Tests(unittest.TestCase):
         """Код возврата 3 должен обрабатываться штатным WCVW после NYAU."""
         boot = BOOT.read_bytes()
         refresh = 0x9B28 - 0x6000
-        # CALL плагина, CP 3, CALL Z,<перечитать панели>: адреса меняются от
-        # выпуска к выпуску, проверяется сама последовательность команд.
+        # CALL плагина, затем CALL общего обработчика кодов 3 и 5, который
+        # начинается с CP 3, JP Z,<перечитать панели> (с 2026-12-06; прежде
+        # здесь стояло CP 3, CALL Z): адреса меняются от выпуска к выпуску,
+        # проверяется сама последовательность команд.
         code = boot[refresh : refresh + 8]
         self.assertEqual(code[0], 0xCD)
-        self.assertEqual(code[3:6], b"\xfe\x03\xcc")
+        self.assertEqual(code[3], 0xCD)
+        handler = int.from_bytes(code[4:6], "little") - 0x6000
+        self.assertEqual(boot[handler : handler + 3], b"\xfe\x03\xca")
 
 
 if __name__ == "__main__":

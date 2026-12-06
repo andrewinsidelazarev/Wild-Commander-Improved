@@ -96,6 +96,7 @@ ENTRY_TABLE:
 ; Claude - 2026-10-10 - begin
         JP FILE_START_CHECK
 ; Claude - 2026-10-10 - end
+        JP DIR_NEXT_MARKER                      ; Claude - 2026-12-05
 ; Claude - 2026-09-27 - end
 ENTRY_TABLE_END:
         ASSERT ENTRY_TABLE_END-ENTRY_TABLE == ID_COUNT*3, нарушена таблица шлюза
@@ -515,6 +516,11 @@ DIR_LIST_OPEN:
 ; выход CF=0. Испорчен — ABT=#FE, EOC=#FF, CF=1: поиск — FIND_IO_ERROR,
 ; создание — SVHDFL_READ_ERROR (отказ носителя до любой записи).
 DIR_STREAM_OPEN:
+; Claude - 2026-12-05 - begin
+        ; Новый проход — DIR_SLOT снова ищет место (режим 0): продолжение и
+        ; серия прошлого SVHDFL сюда не переходят.
+        XOR A:LD (@WDOS.DIR_MODE+1),A
+; Claude - 2026-12-05 - end
         LD HL,(@WDOS.LSTCAT),DE,(@WDOS.LSTCAT+2)
         CALL DIR_CHAIN
         JP NZ,FAT_LINK_ERROR
@@ -954,9 +960,10 @@ VALIDATE_FREE_HINT:
         RET
 
 ; Прочитать FSI_Nxt_Free. FSInfo является подсказкой: плохой сектор, сигнатуры,
-; #FFFFFFFF, занятый кластер или выход за область данных не мешают монтированию.
-; Для такого холодного старта RAM-курсор ставится в 15/16 области данных:
-; штатный SRHFCL всё равно проверяет FAT и при необходимости делает полный wrap.
+; #FFFFFFFF или выход за область данных не мешают монтированию. Для такого
+; холодного старта RAM-курсор ставится в 15/16 области данных: штатный SRHFCL
+; всё равно проверяет FAT и при необходимости делает полный wrap. Занятый
+; кластер подсказки — не повод для холодного старта (next fit, 2026-12-05).
 LOAD_FREE_HINT:
         LD HL,2:LD (@WDOS.FSTFRC),HL
         LD (FAT_DATA_CLUSTER_LIMIT),HL
@@ -1062,52 +1069,23 @@ LOAD_FREE_HINT:
         JR NZ,.done
         LD HL,(@WDOS.LOBU+492),DE,(@WDOS.LOBU+494)
         CALL VALIDATE_FREE_HINT
-        JR NZ,.done
-        LD (@WDOS.CAHL),HL
-        LD (@WDOS.CADE),DE
-        CALL @WDOS.CURIT
-        JR C,.done
-        LD A,(HL):INC HL
-        OR (HL):INC HL
-        OR (HL):INC HL
-        OR (HL):JR NZ,.used
-        LD HL,(@WDOS.CAHL),DE,(@WDOS.CADE)
+        JR NZ,.done                             ; вне тома (#FFFFFFFF и т. п.) — холодная
+; Claude - 2026-12-05 - begin
+; Поиск — от подсказки FSInfo, даже если её кластер занят (next fit, как в
+; драйвере FAT32 с 2026-12-01): FSInfo пишет Windows — там последний
+; выделенный ею кластер, свободное место обычно сразу за ним, как и велит
+; спецификация FAT32. Прежде занятая подсказка (с 2026-10-11) уступала
+; холодной точке 15/16, если та свободна, а свободная читалась из FAT лишний
+; раз; поиск всё равно проверяет FAT сам. На карте с одиночной дырой у 15/16
+; первый кластер файла брался там, а за вторым поиск проходил длинную занятую
+; полосу.
         LD (@WDOS.FSTFRC),HL
         LD (@WDOS.FSTFRC+2),DE
+; Claude - 2026-12-05 - end
 .done:
         XOR A
         LD (@WDOS.ABT),A
         RET
-; Claude - 2026-10-11 - begin
-; Подсказка занята: FSInfo пишет Windows, WC его не обновляет — после записей
-; WC в прежнем сеансе она указывает на его же файлы. Холодная точка 15/16
-; свободна — поиск от неё, как прежде; занята и она — от подсказки, как
-; велит спецификация FAT32: свободное место обычно сразу за последней
-; записью. Прежде шли от 15/16 до конца тома и с wrap — через всю FAT от
-; начала: первая после загрузки запись на заполненной карте шла минуту.
-.used:
-        LD HL,(@WDOS.CAHL):PUSH HL
-        LD HL,(@WDOS.CADE):PUSH HL
-        LD HL,(@WDOS.FSTFRC),DE,(@WDOS.FSTFRC+2)
-        LD (@WDOS.CAHL),HL
-        LD (@WDOS.CADE),DE
-        CALL @WDOS.CURIT                        ; запись холодной точки
-        JR C,.cold_unread
-        LD A,(HL):INC HL
-        OR (HL):INC HL
-        OR (HL):INC HL
-        OR (HL)
-        POP DE
-        POP HL
-        JR Z,.done                              ; 15/16 свободна — от неё
-        LD (@WDOS.FSTFRC),HL
-        LD (@WDOS.FSTFRC+2),DE
-        JR .done
-.cold_unread:
-        POP DE
-        POP HL
-        JR .done
-; Claude - 2026-10-11 - end
 
 ; Выбрать безопасную read-only стартовую точку рядом с концом тома. CADE:CAHL
 ; здесь служит только временной копией limit/16; перед первым SRHFCL курсор всё
@@ -2962,7 +2940,32 @@ RENAME_OLD_GONE:
 ; освобождается (DELCHA сохраняет код ошибки; отказ самой записи FAT при этом
 ; не проверяется — тогда могут остаться потерянные кластеры). Отказ
 ; носителя при записи в родителе неоднозначен (сектор мог лечь) — см. .parent.
+; С 2026-12-05 имя проверяется первым: недопустимое или занятое — отказ без
+; единой записи на носитель.
 MKDIR_ENTRY:
+; Claude - 2026-12-05 - begin
+        ; Имя — до выделения кластера и записи тела: прежде F7 с занятым или
+        ; недопустимым именем писал тело в свободный кластер и только потом
+        ; узнавал отказ от SVHDFL (стенд файловых операций: «запись в свободный
+        ; кластер» у mkdir_exists, mkdir_invalid). Проверка — та же, что в
+        ; SVHDFL (ENTREZ без разбора типа); вторую проверку занятости имени в
+        ; SVHDFL снимает NAME_TAKEN — каталог за это время не менялся.
+        PUSH HL
+        XOR A:LD (@WDOS.ABT),A
+        LD A,#10
+        CALL @WDOS.ENTREZ_ANY_TYPE
+        POP HL
+        JR Z,.free
+        LD B,A
+        LD A,(@WDOS.ABT):OR A
+        LD A,#FF                                ; каталог не прочитан
+        JR NZ,.refused
+        LD A,B                                  ; код имени (1–4)
+.refused:
+        OR A
+        RET
+.free:
+; Claude - 2026-12-05 - end
         LD (@WDOS.CGHL),HL
         LD HL,0
         LD (@WDOS.SIZIK),HL
@@ -3018,7 +3021,14 @@ MKDIR_ENTRY:
         CALL ZERO_CLUSTER_TAIL
         JR NZ,.io
         LD HL,(@WDOS.CGHL)                      ; тело на месте — теперь запись
+; Claude - 2026-12-05 - begin
+        ; Имя уже проверено (.free): SVHDFL не ищет его второй раз.
+        LD A,1:LD (@WDOS.NAME_TAKEN+1),A
         CALL @WDOS.SVHDFL                       ; в родителе (шаблон — ENTRY)
+        PUSH AF
+        XOR A:LD (@WDOS.NAME_TAKEN+1),A
+        POP AF
+; Claude - 2026-12-05 - end
         JR NZ,.parent
 .made:
         XOR A
@@ -4574,6 +4584,44 @@ DIR_GROW:
         RET
 ; Claude - 2026-09-27 - end
 
+; Claude - 2026-12-05 - begin
+; DIR_NEXT_MARKER (ID_DIR_NEXT_MARKER, DIR_END ядра): записи новой записи легли
+; в LOBU до последнего слота, сектор ещё не записан (LLHL — его номер), цепочка
+; каталога не кончилась (EOC=0) — маркер конца нужен в первом слоте следующего
+; сектора. Порядок — чтобы отказ до записи сектора с записью ничего не менял в
+; каталоге: следующий сектор читается в LOBU2 (поиск SRHDRN держал там
+; предыдущий сектор — после ENTREZ он не нужен); не ноль в первом слоте — туда
+; пишется ноль (за прежним маркером всё свободно, лёг он или нет — каталог
+; прежний); сектор с записью ядро пишет последним (FFld). Прежде он писался
+; первым, а следующий читался после: отказ чтения возвращал ошибку при уже
+; легшей записи — FILEX MOVE оставлял и прежнюю (две записи на одну цепочку),
+; RENAME сообщал отказ выполненного переименования, а за новой записью
+; оживали старые (Codex, 2026-12-05). Выход: Z, DE:HL — сектор с записью
+; (LLHL — уже следующий); NZ, A=#FF — отказ чтения или записи.
+DIR_NEXT_MARKER:
+        LD HL,(@WDOS.LLHL),DE,(@WDOS.LLHL+2)
+        PUSH DE,HL                              ; сектор с записью
+        LD HL,@WDOS.LOBU2,B,1
+        CALL @WDOS.LOAD512
+        JR C,.fail
+        LD HL,@WDOS.LOBU2
+        LD A,(HL):OR A:JR Z,.record             ; маркер уже есть
+        LD (HL),0
+        LD HL,(@WDOS.LLHL),DE,(@WDOS.LLHL+2)    ; следующий сектор
+        CALL @WDOS.PROZ
+        LD HL,@WDOS.LOBU2,A,1
+        CALL WRITE_SECTORS
+        JR NZ,.fail
+.record:
+        POP HL,DE
+        XOR A
+        RET
+.fail:
+        POP HL,DE
+        LD A,#FF:OR A
+        RET
+; Claude - 2026-12-05 - end
+
 ; Claude - 2026-09-27 - begin
 ; TREE_CHILD (ID_TREE_CHILD): можно ли обходу дерева F5/F8 (WCINI.DL_ENTER,
 ; CP_ENTER) войти в каталог DE:HL — кластер записи, найденной FENTRY в
@@ -5043,18 +5091,17 @@ SAVE_NEXT_FREE_HINT:
         POP HL,DE,BC,AF
         RET
 
-; Освобождение не уничтожает подсказку. Ненулевая голова цепочки гарантированно
-; станет свободной после успешной записи FAT и является точной новой позицией.
+; Начало DLSG. Claude - 2026-12-05: подсказка поиска на голову освобождаемой
+; цепочки больше не переводится (прежде переводилась, если голова — кластер
+; данных): выделение идёт только вперёд от последнего выделенного кластера
+; (next fit, как подсказка FSInfo; драйвер FAT32 с 2026-12-01). Голова
+; удаляемого файла часто лежит в одиночной дыре перед длинной занятой
+; полосой: следующий файл брал там первый кластер, а за вторым поиск проходил
+; всю полосу, и файл ложился вразброс. Освобождённое место снова идёт в дело
+; после перехода поиска к кластеру 2.
 NOTE_FREED_CHAIN:
         LD HL,(@WDOS.LOBU),DE,(@WDOS.LOBU+2)
         LD A,D:OR E:OR H:OR L:RET Z
-; Claude - 2026-10-10 - begin
-        CALL VALIDATE_FREE_HINT                 ; голова испорченной цепочки (1,
-        JR NZ,.root                             ; за томом) — не подсказка (R9)
-; Claude - 2026-10-10 - end
-        LD (@WDOS.FSTFRC),HL
-        LD (@WDOS.FSTFRC+2),DE
-.root:
 ; Claude - 2026-09-27 - begin
         ; Кластеры корня для CLASSIFY_DATA (Codex R27-04): до первой правки
         ; SECBU в DLSG. Отказ чтения — ROOT_FAILED≠0: DLSG не освободит ничего.

@@ -362,9 +362,57 @@ SNMD    XOR A:LD (DE),A:INC DE
 ; полной таблицей: имена с псевдографикой и №, Є, Ї, Ў, ° показываются
 ; длинными, а не коротким именем. Длина прежняя.
 UCH     JP WDOS_EXT.UCH_RESIDENT
-        DS 79-3,0
-        ASSERT $ == Acs, UCH сменил длину
 ; Claude - 2026-10-10 - end
+; Claude - 2026-12-05 - begin
+; DIR_SLOT (NXDCL в SVHDFL): место для новой записи в прочитанном секторе
+; каталога LOBU. Записей у новой — N: LFN от CGDE вниз до короткой в NXTBM, по
+; 32 байта. Серия из N подряд удалённых (#E5) до конца каталога в этом секторе
+; — Z, HL на первой записи серии, режим DIR_MODE=2: FELD кладёт записи туда, а
+; DIR_END не пишет маркер конца — за серией живые записи. Иначе Z — первая
+; запись с нулём (конец каталога), HL на ней — FELD; NZ — места в секторе нет —
+; FIIL. Серия ищется только внутри сектора, как в драйвере FAT32: запись через
+; границу сектора уходит в конец каталога. Режим 1 — продолжение: запись с
+; конца каталога не уместилась в прошлый сектор (FELD_NEXT), и остаток идёт
+; подряд с начала этого — Z, HL=LOBU, сектор не разбирается: за прежним нулём
+; всё свободно, хоть там и остались старые байты. Прежде этот сектор
+; разбирался заново, и остаток длинного имени уходил в серию удалённых после
+; старых записей (имя не находилось) или вставал перед ними без нового нуля
+; (записи за прежним концом каталога оживали; Codex, 2026-12-05). Режим
+; сбрасывает DIR_STREAM_OPEN в начале каждого SVHDFL.
+DIR_SLOT
+        LD HL,LOBU
+DIR_MODE
+        LD A,0                          ; 0 — поиск, 1 — продолжение, 2 — серия
+        DEC A:RET Z                     ; продолжение: Z, HL=LOBU
+        LD HL,(CGDE)
+        LD DE,NXTBM
+        OR A:SBC HL,DE                  ; 32·(N−1)
+        PUSH HL
+        ADD HL,HL:ADD HL,HL:ADD HL,HL   ; H = N−1
+        LD C,H:INC C                    ; C — сколько записей нужно
+        LD HL,LOBU,B,16
+        LD D,L                          ; D — длина серии (LOBU кратен 256)
+.slot   LD A,(HL)
+        OR A:JR Z,.done                 ; конец каталога: Z
+        INC D
+        CP #E5:JR Z,.run
+        LD D,0                          ; живая запись рвёт серию
+.run    LD A,D:CP C:JR Z,.found
+        LD A,L:ADD A,32:LD L,A          ; NZ: L≠0 без переноса, H≠0 с ним
+        JR NC,$+3:INC H
+        DJNZ .slot
+.done   POP DE
+        RET
+.found  POP DE                          ; HL — последняя запись серии
+        OR A:SBC HL,DE                  ; HL — первая
+        LD A,2:LD (DIR_MODE+1),A        ; серия: DIR_END не пишет маркер конца
+        XOR A                           ; Z — FELD
+        RET
+        ASSERT low LOBU == 0 && low NXTBM == 0, DIR_SLOT ждёт LOBU и NXTBM с начала страницы
+        ASSERT $ <= UCH+79, DIR_SLOT не помещается в хвост UCH
+        DS UCH+79-$,0
+        ASSERT $ == Acs, UCH сменил длину
+; Claude - 2026-12-05 - end
 Acs     CP #80:JR NC,RU3
         CP #40+1:RET C
         CP #5B:RET NC
@@ -849,16 +897,18 @@ SVHDFL_ATTR
 ; сообщала успех; бывало и так, что новая запись ложилась за маркером конца
 ; каталога и была не видна (аудит, А.1). Теперь — выход с ошибкой носителя
 ; (A=#FF) до любой записи.
-; LOAD512 оставляет в L ноль (HL — за целым сектором), поэтому хватает LD H.
 NXDCL   LD HL,LOBU,B,1:CALL LOAD512
         JP C,SVHDFL_READ_ERROR
-        LD H,high LOBU
-        LD DE,32,B,16
 ; Claude - 2026-09-26 - end
-        XOR A
-FIEL    CP (HL):JP Z,FELD
-        ADD HL,DE
-        DJNZ FIEL
+; Claude - 2026-12-05 - begin
+; Место в прочитанном секторе — DIR_SLOT (в хвосте UCH): сначала серия
+; удалённых записей нужной длины, иначе конец каталога, как прежде FIEL; на
+; продолжении записи — начало сектора. Найдено — Z, HL на месте — FELD.
+; Прежде новые записи всегда дописывались в конец, и каталог рос от каждого
+; создания, переименования и переноса (драйвер FAT32, 2026-12-01).
+        CALL DIR_SLOT
+        JP Z,FELD
+; Claude - 2026-12-05 - end
 ; Claude - 2026-09-27 - begin
 ; Свободного места нет. Не конец цепочки — читать дальше; конец — продлить
 ; каталог (DIR_GROW расширения): не дальше 4096 секторов (65536 записей
@@ -930,6 +980,17 @@ SVHDFL_READ_ERROR:
 ; Claude - 2026-09-26 - end
 
 IEL     LD A,16:OR A:RET
+; Claude - 2026-12-05 - begin
+; Выходы FELD (в прежнем заполнении перед ней). FELD_NEXT — записи не
+; уместились в сектор: остаток — с начала следующего (DIR_SLOT, режим 1);
+; прежде здесь был «JP FIIL», и следующий сектор разбирался заново. FELD_END —
+; все записи легли (VYG): маркер конца — DIR_END (в хвосте UCS).
+FELD_NEXT
+        LD A,1:LD (DIR_MODE+1),A
+        JP FIIL
+FELD_END
+        JP DIR_END
+; Claude - 2026-12-05 - end
 ; Claude - 2026-09-26 - begin
         ; Блок сохраняет прежнюю длину: FELD и всё за ней — на прежних
         ; адресах (старый FILEX.WMF с новым ядром работает по-прежнему).
@@ -942,7 +1003,8 @@ FELD    EX DE,HL
         LD HL,(CGDE)
 VYG     LD BC,32:LDIR
         LD BC,0-64:ADD HL,BC
-        LD A,H:CP high NXTBM:JR C,FFLD
+; Claude - 2026-12-05: все легли — FELD_END (DIR_END), прежде FFLD.
+        LD A,H:CP high NXTBM:JR C,FELD_END
 
         LD A,E:OR A:JR NZ,VYG
         BIT 0,D:JR NZ,VYG
@@ -951,7 +1013,8 @@ VYG     LD BC,32:LDIR
 ; Codex - 2026-07-16 - begin
         RET NZ
 ; Codex - 2026-07-16 - end
-        JP FIIL
+; Claude - 2026-12-05: остаток — с начала следующего сектора (прежде JP FIIL).
+        JP FELD_NEXT
 
 FFLD    XOR A:LD (DE),A
 FFld    LD HL,(LLHL),DE,(LLHL+2)
@@ -1000,7 +1063,8 @@ SNCC    LD A,(HL):OR A:JR Z,LONG
         LD HL,ENTRY
         LD DE,NXTBM
         PUSH DE:LD BC,33:LDIR
-        LD HL,NXTBU:CALL SRHDRN:LD A,4
+; Claude - 2026-12-05: проверка имени — NAME_TAKEN (прежде CALL SRHDRN).
+        LD HL,NXTBU:CALL NAME_TAKEN:LD A,4
         POP HL:RET NZ
         XOR A
         RET
@@ -1105,7 +1169,8 @@ CRC     LD (HL),0:INC HL
 
         PUSH HL
         LD HL,NXTBU
-        CALL SRHDRN:LD A,3
+; Claude - 2026-12-05: проверка имени — NAME_TAKEN (прежде CALL SRHDRN).
+        CALL NAME_TAKEN:LD A,3
         POP HL:RET NZ
         XOR A
         RET
@@ -1140,9 +1205,24 @@ OEM2UC  LD A,(DE):OR A:JR Z,FNLZ:INC DE
 ; Знак CP866 от #80 в UTF-16 — во втором резидентном блоке, с полной таблицей
 ; (прежде псевдографика и №, Є, Ї, Ў, ° писались как «ё»). Длина прежняя.
 ORU     JP WDOS_EXT.OEM_UCS_RESIDENT
-        DS 30-3,0
-        ASSERT $ == ENnvl, ORU сменил длину
 ; Claude - 2026-10-10 - end
+; Claude - 2026-12-05 - begin
+; Занято ли новое имя NXTBU (ENTREZ, оба пути): как SRHDRN, NZ — есть. FILEX
+; MOVE только что искал имя назначения без разбора типа и не нашёл — тогда
+; второй проход по каталогу не нужен: перед SVHDFL FILEX ставит ненулевой
+; операнд NAME_TAKEN+1, и первый же вызов его снимает (как ENTREZ_NAME_FREE
+; драйвера FAT32). Z — имени нет.
+NAME_TAKEN
+        LD A,0
+        OR A
+        JP Z,SRHDRN
+        XOR A
+        LD (NAME_TAKEN+1),A
+        RET
+        ASSERT $ <= ORU+30, NAME_TAKEN не помещается в хвост ORU
+        DS ORU+30-$,0
+        ASSERT $ == ENnvl, ORU сменил длину
+; Claude - 2026-12-05 - end
 ; Codex - 2026-07-16 - begin
 ; Старая процедура отвергала ровно 255 символов. Реализация вынесена в
 ; расширение (ID_VALIDATE_NAME); с 2026-09-26 его зовёт сам ENTREZ, прокладка
@@ -1697,9 +1777,32 @@ RU2     CP #E0:RET C
 ; Знак UTF-16 в CP866 для сравнения имён — во втором резидентном блоке, с
 ; полной таблицей. Длина прежняя: DELFL — на своём адресе.
 UCS     JP WDOS_EXT.UCS_RESIDENT
-        DS 62-3,0
-        ASSERT $ == DELFL, UCS сменил длину
 ; Claude - 2026-10-10 - end
+; Claude - 2026-12-05 - begin
+; DIR_END (FELD_END): все записи новой записи легли, DE — за последней. В
+; серию удалённых (DIR_MODE=2) — только записать сектор: за серией живые
+; записи. С конца каталога — маркер конца (0) сразу за записями. Последняя
+; легла в последний слот сектора — маркер нужен в первом слоте следующего
+; сектора каталога, если цепочка не кончилась (EOC=0) и там не ноль: за
+; прежним маркером могли остаться старые записи. Прежде FFLD писал этот ноль
+; за буфер сектора — в LOBU2 (#3400), а в следующий сектор не писал ничего.
+; Следующий сектор читается и получает ноль до записи сектора с записью
+; (DIR_NEXT_MARKER расширения): отказ — A=#FF, а каталог прежний. Сначала
+; (2026-12-05) сектор с записью писался первым, и отказ чтения следующего
+; приходил уже после неё (Codex).
+DIR_END
+        LD A,(DIR_MODE+1):CP 2:JP Z,FFld
+        LD A,D:CP high LOBE:JP NZ,FFLD          ; маркер в этом же секторе
+        LD A,(EOC):OR A:JP NZ,FFld              ; сектор — последний в цепочке
+        CALL_WDOS_EXTENSION WDOS_EXT.ID_DIR_NEXT_MARKER
+        RET NZ                                  ; A=#FF, сектор с записью не писался
+        LD (LLHL),HL,(LLHL+2),DE                ; он — последним
+        JP FFld
+        ASSERT low LOBE == 0, DIR_END ждёт LOBE с начала страницы
+        ASSERT $ <= UCS+62, DIR_END не помещается в хвост UCS
+        DS UCS+62-$,0
+        ASSERT $ == DELFL, UCS сменил длину
+; Claude - 2026-12-05 - end
 
 ; DELFL — удалить файл или каталог по имени.
 ; Вход: HL указывает на [флаг, имя, 0]. Выход: Z — запись не найдена;

@@ -746,6 +746,48 @@ try {
 } finally { Pop-Location }
 # Claude - 2026-11-18 - end
 
+# Claude - 2026-12-06 - begin
+# FIND.WMF — поиск файлов по F9 (тип #17). Набор плагина гоняет собранный код
+# на Z80 против модели WC и каталогов FAT: маска, обход, список, переход.
+$FindProject = Join-Path $ProjectRoot 'source\plugins\find'
+$FindOutput = Join-Path $FindProject 'build\FIND.WMF'
+Remove-Item -LiteralPath $FindOutput -Force -ErrorAction SilentlyContinue
+& (Join-Path $FindProject 'build.ps1') -SjasmPlus $SjasmPlus
+if (-not (Test-Path -LiteralPath $FindOutput -PathType Leaf)) {
+    throw 'FIND.WMF was not created.'
+}
+Push-Location $FindProject
+try {
+    & python -B -m unittest tests.test_find tests.test_install
+    if ($LASTEXITCODE -ne 0) { throw 'FIND plugin tests failed.' }
+} finally { Pop-Location }
+# MENU.WMF — меню F2 из wc.mnu (перенесено из FILE_CR.WMF) и его редактор в
+# F10 (тип #11). Набор гоняет собранный код на Z80 против модели WC и каталогов
+# WC и WC/MENU: открытие, правки, запись wc.mnu, вопрос при выходе, разбор
+# записанного меню кодом F2.
+$MenuProject = Join-Path $ProjectRoot 'source\plugins\menu'
+$MenuOutput = Join-Path $MenuProject 'build\MENU.WMF'
+Remove-Item -LiteralPath $MenuOutput -Force -ErrorAction SilentlyContinue
+& (Join-Path $MenuProject 'build.ps1') -SjasmPlus $SjasmPlus
+if (-not (Test-Path -LiteralPath $MenuOutput -PathType Leaf)) {
+    throw 'MENU.WMF was not created.'
+}
+Push-Location $MenuProject
+try {
+    & python -B -m unittest tests.test_menu tests.test_install
+    if ($LASTEXITCODE -ne 0) { throw 'MENU plugin tests failed.' }
+} finally { Pop-Location }
+# FILE_CR.WMF — с 2026-12-06 только создание файлов TRD и TXT (F10, тип #03):
+# меню F2 ушло в MENU.WMF. Собирается из исходника вместо эталонного файла.
+$FileCrProject = Join-Path $ProjectRoot 'source\plugins\file_cr'
+$FileCrOutput = Join-Path $FileCrProject 'build\FILE_CR.WMF'
+Remove-Item -LiteralPath $FileCrOutput -Force -ErrorAction SilentlyContinue
+& (Join-Path $FileCrProject 'build.ps1') -SjasmPlus $SjasmPlus
+if (-not (Test-Path -LiteralPath $FileCrOutput -PathType Leaf)) {
+    throw 'FILE_CR.WMF was not created.'
+}
+# Claude - 2026-12-06 - end
+
 # Codex - 2026-07-16 - begin
 $MainSourceAscii = "$ProjectRootAscii/source/BOOT.ASM"
 $PayloadAscii = "$ProjectRootAscii/Build/boot.payload.bin"
@@ -923,6 +965,10 @@ if ($LASTEXITCODE -ne 0) { throw 'LFN/SFN namespace machine tests failed.' }
 & python (Join-Path $ProjectRoot 'tests\core32_unreal\test_plugin_panel_refresh.py')
 if ($LASTEXITCODE -ne 0) { throw 'Plugin panel refresh machine tests failed.' }
 
+# Код возврата 5 (FIND по F9): путь, SIMUL, курсор на найденное (2026-12-06).
+& python (Join-Path $ProjectRoot 'tests\core32_unreal\test_plugin_goto.py')
+if ($LASTEXITCODE -ne 0) { throw 'Plugin goto machine tests failed.' }
+
 & python (Join-Path $ProjectRoot 'tests\core32_unreal\test_wcini_version.py')
 if ($LASTEXITCODE -ne 0) { throw 'WCINI version compatibility tests failed.' }
 
@@ -969,6 +1015,13 @@ if ($LASTEXITCODE -ne 0) { throw 'Short name, RENAME and MKDIR crash-path tests 
 # отказ удаления источника с LFN — сектор SFN перечитывается по месту.
 & python (Join-Path $ProjectRoot 'tests\core32_unreal\test_filex_move.py')
 if ($LASTEXITCODE -ne 0) { throw 'FILEX MOVE rollback tests failed.' }
+# Claude - 2026-12-05 - begin
+# Запись каталога: серия удалённых (DIR_SLOT), продолжение в следующем
+# секторе, маркер конца (DIR_END — следующий сектор до сектора с записью),
+# MKDIR проверяет имя до записи тела.
+& python (Join-Path $ProjectRoot 'tests\core32_unreal\test_dir_reuse.py')
+if ($LASTEXITCODE -ne 0) { throw 'Directory slot reuse and end marker tests failed.' }
+# Claude - 2026-12-05 - end
 # FILEX SET_EOF32: отказы носителя при усечении; хвост сектора обнуляется
 # после публикации размера (с 2026-10-10, прежде — до неё с копией сектора).
 & python (Join-Path $ProjectRoot 'tests\core32_unreal\test_filex_truncate.py')
@@ -1031,7 +1084,8 @@ if ($LASTEXITCODE -ne 0) { throw 'CORE32 short-name alias tests failed.' }
 $ProjectOwnedRuntime = @(
     'boot.$C', 'WC_History.txt', 'WC_todo.txt', 'Help.txt',
     'WC\TXTEDIT.WMF', 'WC\TXTVIEW.WMF', 'WC\TXTVIEW2.WMF', 'WC\TXTVIEW2.LIC',
-    'WC\UNZIP.WMF', 'WC\CHKDSK.WMF', 'WC\FTVIEW.WMF', 'WC\VIDEO_PL.WMF'
+    'WC\UNZIP.WMF', 'WC\CHKDSK.WMF', 'WC\FTVIEW.WMF', 'WC\VIDEO_PL.WMF',
+    'WC\FILE_CR.WMF'
 )
 # Старое имя встречается только в эталоне. Не возвращаем второй просмотрщик
 # в runtime при каждой сборке после переименования в TXTVIEW.WMF.
@@ -1059,6 +1113,7 @@ $TxtEditRuntime = Join-Path $ExeDir 'WC\TXTEDIT.WMF'
 [IO.File]::Copy($FtViewOutput, (Join-Path $FtViewProject 'ftview.wmf'), $true)
 [IO.File]::Copy($VideoPlOutput, (Join-Path $ExeDir 'WC\VIDEO_PL.WMF'), $true)
 [IO.File]::Copy($VideoPlOutput, (Join-Path $VideoPlProject 'video_pl.wmf'), $true)
+[IO.File]::Copy($FileCrOutput, (Join-Path $ExeDir 'WC\FILE_CR.WMF'), $true)
 [IO.File]::Copy($TxtHexOutput, (Join-Path $ExeDir 'WC\TXTVIEW.WMF'), $true)
 [IO.File]::Copy($TxtHexVdac2Output, (Join-Path $ExeDir 'WC\TXTVIEW2.WMF'), $true)
 [IO.File]::Copy((Join-Path $TxtHexVdac2Project 'fonts\OFL.txt'),
@@ -1143,6 +1198,17 @@ if ($LASTEXITCODE -ne 0) { throw 'FDI2FDD runtime installation failed.' }
     --plugin $FormatOutput `
     --wc-dir (Join-Path $ExeDir 'WC')
 if ($LASTEXITCODE -ne 0) { throw 'FORMAT runtime installation failed.' }
+# Поиск файлов по F9 — строка после FILE_CR.WMF (F10), ниже PLM.WMF.
+& python (Join-Path $ProjectRoot 'tools\install_find_runtime.py') `
+    --plugin $FindOutput `
+    --wc-dir (Join-Path $ExeDir 'WC')
+if ($LASTEXITCODE -ne 0) { throw 'FIND runtime installation failed.' }
+# Меню F2 и его редактор — строка сразу после FILE_CR.WMF (выше FIND.WMF),
+# ниже PLM.WMF.
+& python (Join-Path $ProjectRoot 'tools\install_menu_runtime.py') `
+    --plugin $MenuOutput `
+    --wc-dir (Join-Path $ExeDir 'WC')
+if ($LASTEXITCODE -ne 0) { throw 'MENU runtime installation failed.' }
 # Эталоны перехватов сверяются с собранным boot.$C, а рабочие подпрограммы
 # исполняются настоящим Z80 на модели страниц TS-Conf.
 & python (Join-Path $ProjectRoot 'tests\core32_unreal\test_plugin_manager.py')
@@ -1179,7 +1245,8 @@ if ($HashExitCode -ne 0) {
         'WC/FILEX.WMF', 'WC/TXTEDIT.WMF', 'WC/RE.WMF', 'WC/TXTVIEW.WMF',
         'WC/TXTVIEW2.WMF', 'WC/TXTVIEW2.LIC', 'WC/UNZIP.WMF',
         'WC/CHKDSK.WMF', 'WC/FTVIEW.WMF', 'WC/VIDEO_PL.WMF', 'WC/PLM.WMF', 'WC/SETUP.WMF',
-        'WC/FDI2FDD.WMF', 'WC/FORMAT.WMF', 'WC/wc.ini'
+        'WC/FDI2FDD.WMF', 'WC/FORMAT.WMF', 'WC/FIND.WMF', 'WC/MENU.WMF', 'WC/FILE_CR.WMF',
+        'WC/wc.ini'
     )
     $MismatchPaths = @($Mismatches | ForEach-Object { $_.path })
     $Unexpected = @($MismatchPaths | Where-Object { $ExpectedMismatchPaths -inotcontains $_ })
@@ -1201,13 +1268,15 @@ if ($HashExitCode -ne 0) {
             'WC/SETUP.WMF' { 'EXTRA_ACTUAL' }
             'WC/FDI2FDD.WMF' { 'EXTRA_ACTUAL' }
             'WC/FORMAT.WMF' { 'EXTRA_ACTUAL' }
+            'WC/FIND.WMF' { 'EXTRA_ACTUAL' }
+            'WC/MENU.WMF' { 'EXTRA_ACTUAL' }
             default { $null }
         }
         if ($ExpectedStatus -and $Mismatch.status -ne $ExpectedStatus) {
             throw "Unexpected audit status for $($Mismatch.path): $($Mismatch.status)"
         }
     }
-    Write-Warning 'boot.$C, FILEX, TXTEDIT, TXTVIEW (renamed from RE), TXTVIEW2 with font license, UNZIP, CHKDSK, FTVIEW, VIDEO_PL, PLM plugin manager, SETUP settings plugin, FDI2FDD floppy writer, FORMAT disk formatter, runtime config and Improved history intentionally differ from the reference; all other runtime files match.'
+    Write-Warning 'boot.$C, FILEX, TXTEDIT, TXTVIEW (renamed from RE), TXTVIEW2 with font license, UNZIP, CHKDSK, FTVIEW, VIDEO_PL, PLM plugin manager, SETUP settings plugin, FDI2FDD floppy writer, FORMAT disk formatter, FIND file search, MENU F2 menu with its editor, FILE_CR without the F2 menu, runtime config and Improved history intentionally differ from the reference; all other runtime files match.'
     # Ожидаемые отличия уже строго проверены. Не оставлять код 1
     # verify_hashes.py в $LASTEXITCODE: вызывающий автономный цикл иначе
     # ошибочно принимает успешно завершённую сборку за провал.

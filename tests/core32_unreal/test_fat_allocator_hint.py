@@ -315,7 +315,9 @@ def main() -> int:
     harness.invoke("LOAD_FREE_HINT")
     expect("вычисленная data-граница", get32(memory, harness.ext_address("FAT_DATA_CLUSTER_LIMIT")), data_limit)
     expect("валидный FSI_Nxt_Free", get32(memory, core["FSTFRC"]), 4_456)
-    expect("валидный FSI_Nxt_Free проверяется по FAT", harness.curit_calls, [4_456])
+    # Claude - 2026-12-05: next fit — подсказка берётся без чтения FAT (прежде
+    # её запись читалась, и занятая уступала холодной точке).
+    expect("валидный FSI_Nxt_Free — без чтения FAT", harness.curit_calls, [])
 
     harness.configure_volume(0xFFFFFFFF)
     harness.invoke("LOAD_FREE_HINT")
@@ -329,25 +331,21 @@ def main() -> int:
     harness.invoke("LOAD_FREE_HINT")
     expect("плохая сигнатура FSInfo", get32(memory, core["FSTFRC"]), cold_fallback)
 
-    # Формально допустимый, но уже занятый FSI_Nxt_Free не должен запускать
-    # холодный линейный проход от начала большой FAT. Проверка только читает
-    # одну FAT-запись и выбирает безопасную RAM-точку 15/16 тома.
+    # Claude - 2026-12-05: формально допустимый, но уже занятый FSI_Nxt_Free —
+    # начало поиска (next fit: FSInfo пишет Windows, свободное место обычно
+    # сразу за последним выделенным ею кластером). Прежде занятая подсказка
+    # уступала свободной холодной точке 15/16 (с 2026-10-11 — после чтения
+    # записей обеих), а занятая вместе с 15/16 — оставалась.
     stale_hint = 3
     harness.configure_volume(stale_hint)
     harness.fat_entries[stale_hint] = 0x0FFFFFFF
     harness.written_sectors.clear()
     harness.invoke("LOAD_FREE_HINT")
-    expect("занятая FSInfo-подсказка заменяется холодной", get32(memory, core["FSTFRC"]), cold_fallback)
-    # С 2026-10-11 при занятой подсказке читается и запись холодной точки:
-    # свободна — поиск от неё, как прежде.
-    expect("занятая подсказка: проверены она и 15/16", harness.curit_calls, [stale_hint, cold_fallback])
-    expect("FSInfo читается один раз до отдельной FAT-проверки", len(harness.read_calls), 1)
-    expect("холодная проверка не пишет носитель", len(harness.written_sectors), 0)
+    expect("занятая FSInfo-подсказка — начало поиска", get32(memory, core["FSTFRC"]), stale_hint)
+    expect("занятая подсказка: FAT не читается", harness.curit_calls, [])
+    expect("FSInfo читается один раз", len(harness.read_calls), 1)
+    expect("монтирование не пишет носитель", len(harness.written_sectors), 0)
 
-    # Заняты и подсказка, и 15/16 (карта заполнена к концу; FSInfo — от
-    # Windows, WC его не обновляет): поиск — от подсказки, как велит
-    # спецификация FAT32. Прежде — от 15/16 до конца и с wrap через всю FAT:
-    # первая запись после загрузки шла минуту (у пользователя, 2026-10-11).
     stale_hint = 4_000
     harness.configure_volume(stale_hint)
     harness.fat_entries[stale_hint] = 0x0FFFFFFF
@@ -355,17 +353,19 @@ def main() -> int:
     harness.written_sectors.clear()
     harness.invoke("LOAD_FREE_HINT")
     expect("заняты подсказка и 15/16 — от подсказки", get32(memory, core["FSTFRC"]), stale_hint)
-    expect("проверены обе точки", harness.curit_calls, [stale_hint, cold_fallback])
-    expect("и это без записи", len(harness.written_sectors), 0)
+    expect("и без чтения FAT", harness.curit_calls, [])
+    expect("и без записи", len(harness.written_sectors), 0)
     harness.fat_entries[cold_fallback] = 0
 
+    # Claude - 2026-12-05: освобождение цепочки подсказку не переводит (next
+    # fit; прежде она вставала на голову освобождённой цепочки).
     put32(memory, core["FSTFRC"], 7_000)
     put32(memory, core["LOBU"], 321)
     harness.invoke("NOTE_FREED_CHAIN")
-    expect("подсказка освобождённой цепочки", get32(memory, core["FSTFRC"]), 321)
+    expect("освобождение не переводит подсказку", get32(memory, core["FSTFRC"]), 7_000)
     put32(memory, core["LOBU"], 0)
     harness.invoke("NOTE_FREED_CHAIN")
-    expect("пустая цепочка сохраняет подсказку", get32(memory, core["FSTFRC"]), 321)
+    expect("пустая цепочка сохраняет подсказку", get32(memory, core["FSTFRC"]), 7_000)
 
     put32(memory, core["CAHL"], 6_001)
     harness.invoke("SAVE_NEXT_FREE_HINT")
@@ -480,8 +480,8 @@ def main() -> int:
     expect("FILEX READ_FAT bound no I/O", filex.read_sectors, [])
 
     print(
-        "FAT allocator hint PASS: mount Next_Free, stale-entry check, 15/16 fallback, data limit, "
-        "delete hint, MKSG inline cursor, next preflight candidate, explicit FSInfo/remount, "
+        "FAT allocator hint PASS: mount Next_Free, next fit from a used hint, 15/16 fallback, data limit, "
+        "delete keeps hint, MKSG inline cursor, next preflight candidate, explicit FSInfo/remount, "
         "FILEX unique wrap and active FAT windows"
     )
     return 0

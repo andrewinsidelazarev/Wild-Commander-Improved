@@ -1325,7 +1325,10 @@ MTK     CALL WCVW.HNEXT:RET C           ; и полная таблица (PHED=#
         LD (NYAA),A:CALL WCVW.PLGE
         XOR A:LD (NYAA),A
         RET
-        DS 8,0                          ; прежняя длина перебора: TOBUX на месте
+; F9 (Claude, 2026-12-06): типы #16..#17, запуск с A=#17. Тип #16 — резерв
+; под «F10 и F9», меню F10 его пока не знает.
+F9MENU  LD BC,#1617+1:JR EDT
+        DS 3,0                          ; прежняя длина перебора: TOBUX на месте
 ;-------
 TOBUX   EX DE,HL:INC HL
         LD DE,BUX

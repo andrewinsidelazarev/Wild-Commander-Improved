@@ -17,5 +17,9 @@ __pycache__/
 /source/plugins/unzip4.wmf/build/
 # FORMAT: выход сборки плагина и обвязок его тестов.
 /source/plugins/format/build/
+# FIND, MENU и FILE_CR: выход сборки плагинов (листинги, символы, WMF).
+/source/plugins/find/build/
+/source/plugins/menu/build/
+/source/plugins/file_cr/build/
 # Ролики TGV — большие файлы, в репозиторий не кладутся.
 *.tgv

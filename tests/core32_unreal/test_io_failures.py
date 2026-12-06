@@ -157,19 +157,32 @@ class MkDir(unittest.TestCase):
     """MKDIR (расширение): тело каталога пишется до записи в родителе.
 
     Прежде SVHDFL публиковал каталог первым: отказ записи его первого сектора
-    оставлял в родителе каталог с мусором свободного кластера.
+    оставлял в родителе каталог с мусором свободного кластера. С 2026-12-05
+    первым проверяется имя (ENTREZ_ANY_TYPE, событие NAME): занятое или
+    недопустимое — отказ без выделения кластера и записи тела.
     """
 
-    def mkdir(self, fail=None, spc=1, media=False, search=None):
+    def mkdir(self, fail=None, spc=1, media=False, search=None, name=None):
         """fail — 'body' или 'entry'; media — отказ записи в родителе от носителя
         (ABT≠0), а не по имени; search — ответ повторного поиска имени:
-        'none' — нет, 'ours'/'foreign' — есть с нашим/чужим кластером, 'error'."""
+        'none' — нет, 'ours'/'foreign' — есть с нашим/чужим кластером, 'error';
+        name — отказ проверки имени: (код, ABT), None — имя свободно."""
         cpu = p.base()
         m = cpu.memory
         m[sym('BSECPC')] = spc
         m[sym('ABT')] = 0
         h.put32(m, sym('FCTS'), 777)
         events = []
+
+        def name_check(cpu):
+            events.append('NAME')
+            self.assertEqual(cpu.a, 0x10, 'имя проверяется не как каталог')
+            if name is None:
+                cpu.f = Z
+            else:
+                cpu.a, m[sym('ABT')] = name
+                cpu.f = 0
+            p.ret(cpu)
 
         def step(label, ok=True, abt=0):
             def hook(cpu):
@@ -207,6 +220,7 @@ class MkDir(unittest.TestCase):
             entry_step(cpu)
 
         p.run(cpu, p.EXT['WDOS_EXT.MKDIR_ENTRY'], {
+            sym('ENTREZ_ANY_TYPE'): name_check,
             sym('MKSG'): step('MKSG'), sym('GIPAG'): gipag,
             sym('SAFE_SDDSE'): step('BODY', fail != 'body', abt=1),
             sym('SVHDFL'): svhdfl,
@@ -216,14 +230,26 @@ class MkDir(unittest.TestCase):
 
     def test_body_before_entry(self):
         cpu, events, body = self.mkdir()
-        self.assertEqual(events, ['MKSG', 'GIPAG', 'BODY', 'SVHDFL'])
+        self.assertEqual(events, ['NAME', 'MKSG', 'GIPAG', 'BODY', 'SVHDFL'])
         self.assertTrue(cpu.f & Z)
         self.assertEqual(body[0:11], b'.          ')
         self.assertEqual(body[32:43], b'..         ')
 
+    def test_name_refused_before_any_write(self):
+        cpu, events, _ = self.mkdir(name=(4, 0))
+        self.assertEqual(events, ['NAME'], 'кластер выделен под занятое имя')
+        self.assertFalse(cpu.f & Z)
+        self.assertEqual(cpu.a, 4, 'код отказа по имени не сохранён')
+
+    def test_name_check_media_failure(self):
+        cpu, events, _ = self.mkdir(name=(4, 0xFE))
+        self.assertEqual(events, ['NAME'])
+        self.assertFalse(cpu.f & Z)
+        self.assertEqual(cpu.a, 0xFF, 'отказ чтения каталога назван ошибкой имени')
+
     def test_failed_body_publishes_nothing(self):
         cpu, events, _ = self.mkdir('body')
-        self.assertEqual(events, ['MKSG', 'GIPAG', 'BODY', 'DELCHA'],
+        self.assertEqual(events, ['NAME', 'MKSG', 'GIPAG', 'BODY', 'DELCHA'],
                          'каталог опубликован, хотя его тело не записано')
         self.assertFalse(cpu.f & Z)
         self.assertEqual(cpu.a, 0xFF, 'отказ носителя назван ошибкой имени')
@@ -231,14 +257,14 @@ class MkDir(unittest.TestCase):
     def test_failed_entry_frees_the_chain(self):
         # Отказ по имени или месту (ABT=0): в родителе не писали — освободить.
         cpu, events, _ = self.mkdir('entry')
-        self.assertEqual(events, ['MKSG', 'GIPAG', 'BODY', 'SVHDFL', 'DELCHA'])
+        self.assertEqual(events, ['NAME', 'MKSG', 'GIPAG', 'BODY', 'SVHDFL', 'DELCHA'])
         self.assertFalse(cpu.f & Z)
         self.assertEqual(cpu.a, 1, 'код отказа по имени не сохранён')
 
     # Отказ носителя при записи в родителе: сектор мог лечь (аудит Codex, п. 14).
     def test_media_failure_entry_not_there_frees_the_chain(self):
         cpu, events, _ = self.mkdir('entry', media=True, search='none')
-        self.assertEqual(events, ['MKSG', 'GIPAG', 'BODY', 'SVHDFL', 'SRHDRN', 'DELCHA'])
+        self.assertEqual(events, ['NAME', 'MKSG', 'GIPAG', 'BODY', 'SVHDFL', 'SRHDRN', 'DELCHA'])
         self.assertFalse(cpu.f & Z)
         self.assertEqual(cpu.a, 0xFF)
 
