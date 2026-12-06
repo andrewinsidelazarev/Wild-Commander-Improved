@@ -13,8 +13,6 @@ __pycache__/
 /source/plugins/FDI2FDD/IS_BASE.FDI
 /source/plugins/FDI2FDD/ISDOS.ZIP
 /source/plugins/FDI2FDD/voron1/
-# UNZIP4: выход сборки плагина, ESP-IDF и стендов его тестов.
-/source/plugins/unzip4.wmf/build/
 # FORMAT: выход сборки плагина и обвязок его тестов.
 /source/plugins/format/build/
 # FIND, MENU и FILE_CR: выход сборки плагинов (листинги, символы, WMF).
