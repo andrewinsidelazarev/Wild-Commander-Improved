@@ -13,7 +13,7 @@ SPG и WMF. Плагины добавляют работу с архивами, 
 В репозитории находятся исходники, готовый комплект для запуска,
 скрипт сборки, тесты и документация.
 
-**Текущий выпуск:** [v1.11i от 18 ноября 2026 года](https://github.com/andrewinsidelazarev/Wild-Commander-Improved/releases/tag/v1.11i-2026-11-18).
+**Текущий выпуск:** [v1.11i от 6 декабря 2026 года](https://github.com/andrewinsidelazarev/Wild-Commander-Improved/releases/tag/v1.11i-2026-12-06).
 
 **Быстрые ссылки:** [готовый `boot.$C`](exe/boot.$C) ·
 [FORMAT — разметка дисков в FAT32](source/plugins/format/README.md) ·
@@ -27,6 +27,29 @@ SPG и WMF. Плагины добавляют работу с архивами, 
 [аудит и ограничения](source/CORE32_audit.md).
 
 ## Зачем обновляться
+
+В выпуске **v1.11i от 2026-12-06**:
+
+- **F9 — поиск файлов и папок** (новый плагин `FIND.WMF`): маска с `*`, `?`
+  и пробелом, в текущей папке с подпапками или по всему устройству; список
+  найденного по полному пути, Enter — панель переходит к найденному и ставит
+  на него курсор;
+- **меню F2 — отдельный плагин `MENU.WMF`** с редактором в F10 («F2 Menu
+  Editor»): пункты из `.spg` и `.$C` каталога `WC\MENU`, клавиши, порядок,
+  надёжная запись `wc.mnu`; меню понимает `wc.mnu`, набранный на ПК (концы
+  строк LF и CR LF); `FILE_CR.WMF` теперь только «Create File»;
+- запись каталогов FAT32: новые записи занимают места удалённых, и каталог
+  больше не растёт от каждого создания и переименования; исправлены длинное
+  имя на границе сектора и маркер конца каталога (могли ожить старые
+  записи), F7 на занятое имя больше ничего не пишет на диск;
+- WC Setup: `wc.ini` больше не пропадает после неудачной повторной записи.
+
+**Обязательно обновить** `boot.$C` вместе с `WC/FILEX.WMF` (общий штамп
+сборки), `WC/FILE_CR.WMF`, `WC/SETUP.WMF` и добавить `WC/MENU.WMF` и
+`WC/FIND.WMF` со строками `MENU.WMF` и `FIND.WMF` в `[PLUGINS]` своего
+`wc.ini` — **без строки `MENU.WMF` у F2 нет меню**. Строки можно поставить в
+WC Setup (F10 → WC Setup → Tab → пробел на «F2 Menu Editor» и «File search» →
+F2). [Изменения выпуска](docs/releases/v1.11i-2026-12-06.md).
 
 В выпуске **v1.11i от 2026-11-18**:
 
@@ -231,10 +254,15 @@ Up/Down собирают только новую строку; на `nedoos.txt`
    короткое имя с «~1», и загрузчик Evo писал «boot.$c NOT FOUND!».
 3. В каталог `WC` скопируйте из [exe/WC](exe/WC) `FILEX.WMF`, `PLM.WMF`,
    `SETUP.WMF`, `UNZIP.WMF`, `FTVIEW.WMF`, `VIDEO_PL.WMF`, `TXTVIEW.WMF`,
-   `TXTVIEW2.WMF` и `TXTEDIT.WMF`. `boot.$C`, `FILEX.WMF` и `PLM.WMF` ставятся
-   только вместе: без FILEX той же сборки WC останавливается с сообщением.
+   `TXTVIEW2.WMF`, `TXTEDIT.WMF`, `FILE_CR.WMF`, `MENU.WMF` и `FIND.WMF`.
+   `boot.$C`, `FILEX.WMF` и `PLM.WMF` ставятся только вместе: без FILEX той же
+   сборки WC останавливается с сообщением. `FILE_CR.WMF` и `MENU.WMF` —
+   тоже вместе: прежний `FILE_CR.WMF` сам давал меню F2.
 4. В секции `[PLUGINS]` своего `WC/wc.ini` первой строкой должен стоять
-   `FILEX.WMF`, за ним — `PLM.WMF` и `SETUP.WMF`. Готовый пример —
+   `FILEX.WMF`, за ним — `PLM.WMF` и `SETUP.WMF`; для меню F2 нужна строка
+   `MENU.WMF`, для поиска по F9 — `FIND.WMF` (в комплектном `wc.ini` они
+   сразу за `FILE_CR.WMF`; поставить их можно и в WC Setup: Tab, пробел на
+   «F2 Menu Editor» и «File search», F2). Готовый пример —
    [wc.ini](exe/WC/wc.ini); свои настройки лучше перенести вручную, а не
    затирать файл целиком. Без `wc.ini` WC стартует с FILEX, PLM и SETUP и
    предлагает создать его в WC Setup (F10).
@@ -252,11 +280,12 @@ Up/Down собирают только новую строку; на `nedoos.txt`
 7. Для отката запишите сохранённые старые `boot.$C` и каталог `WC`: миграции
    данных нет.
 
-Относительно исходного комплекта v1.10 побайтно совпадают 21 runtime-файл.
+Относительно исходного комплекта v1.10 побайтно совпадают 20 runtime-файлов.
 Намеренно отличаются `boot.$C`, `Help.txt`, `WC/wc.ini`, `WC/FTVIEW.WMF`,
-`WC/TXTEDIT.WMF`, `WC/VIDEO_PL.WMF`, `WC_History.txt`, `WC_todo.txt`; новые —
-`WC/FILEX.WMF`, `WC/PLM.WMF`, `WC/SETUP.WMF`, `WC/UNZIP.WMF`, `WC/CHKDSK.WMF`,
-`WC/FDI2FDD.WMF`, `WC/FORMAT.WMF`, `WC/TXTVIEW.WMF`, `WC/TXTVIEW2.WMF`, `WC/TXTVIEW2.LIC`;
+`WC/TXTEDIT.WMF`, `WC/VIDEO_PL.WMF`, `WC/FILE_CR.WMF`, `WC_History.txt`,
+`WC_todo.txt`; новые — `WC/FILEX.WMF`, `WC/PLM.WMF`, `WC/SETUP.WMF`,
+`WC/UNZIP.WMF`, `WC/CHKDSK.WMF`, `WC/FDI2FDD.WMF`, `WC/FORMAT.WMF`,
+`WC/MENU.WMF`, `WC/FIND.WMF`, `WC/TXTVIEW.WMF`, `WC/TXTVIEW2.WMF`, `WC/TXTVIEW2.LIC`;
 прежний `WC/RE.WMF` заменён на `WC/TXTVIEW.WMF`. `Build/CORE32_EXT.bin`,
 `Build/CORE32_EXT.CPD`, `CORE32T.WMF`, `FILEXT.WMF` и `FILEXNST.WMF` на носитель
 копировать не нужно: это встроенные части или тестовые артефакты.
@@ -420,12 +449,14 @@ F7. После выхода тестового плагина с кодом `3` 
 Все модули лежат рядом в `source`. Исторический baseline собирался SJASMPlus
 1.21 побайтно точно; активный улучшенный `boot.$C` намеренно отличается:
 
-- неизменённые прежние runtime-файлы: 21 `MATCH`;
+- неизменённые прежние runtime-файлы: 20 `MATCH`;
 - намеренно изменены `boot.$C`, `Help.txt`, `WC/wc.ini`, `WC/FTVIEW.WMF`,
-  `WC/TXTEDIT.WMF`, `WC/VIDEO_PL.WMF`, `WC_History.txt`, `WC_todo.txt`;
+  `WC/TXTEDIT.WMF`, `WC/VIDEO_PL.WMF`, `WC/FILE_CR.WMF`, `WC_History.txt`,
+  `WC_todo.txt`;
 - новые `WC/FILEX.WMF`, `WC/PLM.WMF`, `WC/SETUP.WMF`, `WC/TXTVIEW.WMF`,
   `WC/TXTVIEW2.WMF`, `WC/TXTVIEW2.LIC`, `WC/UNZIP.WMF`, `WC/CHKDSK.WMF`,
-  `WC/FDI2FDD.WMF` и `WC/FORMAT.WMF` отмечены как `EXTRA_ACTUAL`; прежний `WC/RE.WMF` — как `MISSING_ACTUAL` после
+  `WC/FDI2FDD.WMF`, `WC/FORMAT.WMF`, `WC/MENU.WMF` и `WC/FIND.WMF` отмечены
+  как `EXTRA_ACTUAL`; прежний `WC/RE.WMF` — как `MISSING_ACTUAL` после
   переименования.
 
 Рабочие исследованные файлы имеют синтаксис SJASMPlus, кодировку UTF-8 без BOM
