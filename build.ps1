@@ -1020,6 +1020,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Plugin goto machine tests failed.' }
 & python (Join-Path $ProjectRoot 'tests\core32_unreal\test_panel_top_clamp.py')
 if ($LASTEXITCODE -ne 0) { throw 'Panel top clamp machine tests failed.' }
 
+# Резидентный вызов #6028: адрес и страница пишутся в копию шлюза в #6020,
+# возврат в прежнюю страницу (2026-12-09).
+& python (Join-Path $ProjectRoot 'tests\core32_unreal\test_resident_call.py')
+if ($LASTEXITCODE -ne 0) { throw 'Resident call machine tests failed.' }
+
 & python (Join-Path $ProjectRoot 'tests\core32_unreal\test_wcini_version.py')
 if ($LASTEXITCODE -ne 0) { throw 'WCINI version compatibility tests failed.' }
 
