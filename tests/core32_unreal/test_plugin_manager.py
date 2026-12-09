@@ -194,6 +194,8 @@ class Stand:
             page[start + S['REC_NAME']:start + S['REC_NAME'] + 32] = name
             ext = record.get('ext', b'')                # свои расширения, +64
             page[start + S['REC_EXT']:start + S['REC_EXT'] + len(ext)] = ext
+            options = record.get('options', b'')        # опции wc.ini, +1..+10
+            page[start + 1:start + 1 + len(options)] = options
 
     def headers(self):
         page = (self.pages[S['PLHPG']] if self.window[0xC000] != S['PLHPG']
@@ -613,6 +615,78 @@ class ReadError(unittest.TestCase):
                 self.assertEqual(stand.peek(S['PPGM']), 2, 'страницы вернулись пулу')
                 self.assertEqual(stand.peek(S['TRACE']), 4)
                 self.assertEqual(stand.peek(0x6000), PANEL_STREAM, 'поток панели вернулся')
+
+
+class Options(unittest.TestCase):
+    """+1..+10 записи — опции строки wc.ini: их выбирает LOPTION ядра, а API 83
+    (PRM_PL) читает из таблицы заголовков. Менеджер их не трогает.
+
+    До 2026-12-09 он держал в +1..+4 кластер .WMF, в +5..+6 — отметку запуска,
+    и у плагинов ниже строки менеджера (MOUNTER -memory, GSPLAYER -midi_chip,
+    FTVIEW -mode) PRM_PL возвращал байты кластера.
+    """
+
+    OPTIONS = bytes(range(1, 11))
+
+    def stand(self, **kw):
+        records = [dict(item, options=self.OPTIONS) for item in MIXED]
+        return Stand(records, **kw)
+
+    def options(self, stand):
+        stand.flush()
+        page = self.pages_of(stand)
+        return [bytes(page[i * 512 + 1:i * 512 + 11]) for i in range(len(MIXED))]
+
+    @staticmethod
+    def pages_of(stand):
+        return stand.pages[S['PLHPG']]
+
+    def assertKept(self, stand):
+        for index, options in enumerate(self.options(stand)):
+            self.assertEqual(options, self.OPTIONS, MIXED[index]['name'])
+
+    def test_fields_of_the_manager_are_in_the_reserve(self):
+        self.assertGreaterEqual(S['REC_CLUSTER'], 230)
+        self.assertLessEqual(S['REC_STAMP'] + 2, 260, 'дальше — схема параметров +260')
+
+    def test_register_keeps_options(self):
+        stand = self.stand(ppgm=2)
+        stand.poke16(S['BRRR'], 0x3456)
+        stand.poke16(S['BRRR'] + 2, 0x0012)
+        stand.run(S['REGISTER'])
+        self.assertKept(stand)
+        last = (len(MIXED) - 1) * 512 + S['REC_CLUSTER']
+        self.assertEqual(bytes(self.pages_of(stand)[last:last + 4]),
+                         bytes((0x56, 0x34, 0x12, 0x00)), 'кластер — в своём поле')
+
+    def test_touch_keeps_options(self):
+        stand = self.stand(usage=5)
+        stand.cpu.hl = 0xC000 + 512
+        stand.run(S['TOUCH'])
+        self.assertKept(stand)
+        stamp = 512 + S['REC_STAMP']
+        self.assertEqual(self.pages_of(stand)[stamp], 6, 'отметка — в своём поле')
+
+    def test_load_and_eviction_keep_options(self):
+        records = [dict(item, options=self.OPTIONS) for item in MIXED]
+        records[1].update(base=2, pages=5, stamp=7)
+        records[4].update(base=7, pages=2, stamp=9)
+        records[7].update(base=9, pages=6, stamp=11)
+        stand = Stand(records, ppgm=15, usage=12)
+        stand.poke(S['NEEDED'], 0x3F - 15 + 1)
+        stand.run(S['ENSURE_SPACE'])
+        self.assertEqual(stand.headers()[1]['base'], 0xFF, 'вытеснение было')
+        self.assertKept(stand)
+
+        stand = self.stand(own=1, restop=2, ppgm=2)
+        blocks = S['COPY'] + S['REC_BLOCKS']
+        for offset, value in enumerate((0, 2, 0, 0)):
+            stand.poke(blocks + offset, value)
+        stand.fail_at = None
+        stand.cpu.hl = 0xC000 + 512
+        stand.run(S['LOAD_PLUGIN'])
+        self.assertEqual(stand.headers()[1]['base'], 2, 'подгрузка была')
+        self.assertKept(stand)
 
 
 class Registers(unittest.TestCase):
