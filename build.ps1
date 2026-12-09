@@ -834,6 +834,27 @@ if (-not (Test-Path -LiteralPath $FileCrOutput -PathType Leaf)) {
 }
 # Claude - 2026-12-06 - end
 
+# Claude - 2026-12-09 - begin
+# ESPPLAY.WMF — плеер звука на ESP32 платы (ZiFi32 со звуковым плеером
+# прошивки): MP3/WAV/Ogg/FLAC/AAC/M4A, списки, радио. Файл читается через
+# FILEX READ_AT. Набор гоняет собранный код на Z80 против моделей WC и ESP32;
+# звуковые файлы делает ffmpeg (test/gen.py), ID3 — пакет mutagen: без них
+# набор пропускается с предупреждением, плагин собран.
+$EspPlayProject = Join-Path $ProjectRoot 'source\plugins\espplay'
+$EspPlayOutput = Join-Path $EspPlayProject 'build\ESPPLAY.WMF'
+Remove-Item -LiteralPath $EspPlayOutput -Force -ErrorAction SilentlyContinue
+& (Join-Path $EspPlayProject 'build.ps1') -SjasmPlus $SjasmPlus
+if (-not (Test-Path -LiteralPath $EspPlayOutput -PathType Leaf)) {
+    throw 'ESPPLAY.WMF was not created.'
+}
+& python -B (Join-Path $EspPlayProject 'test\run.py')
+if ($LASTEXITCODE -eq 2) {
+    Write-Warning 'ESPPLAY machine tests skipped: ffmpeg or the python package mutagen is missing.'
+} elseif ($LASTEXITCODE -ne 0) {
+    throw 'ESPPLAY plugin tests failed.'
+}
+# Claude - 2026-12-09 - end
+
 # Codex - 2026-07-16 - begin
 $MainSourceAscii = "$ProjectRootAscii/source/BOOT.ASM"
 $PayloadAscii = "$ProjectRootAscii/Build/boot.payload.bin"
@@ -1164,6 +1185,7 @@ $TxtEditRuntime = Join-Path $ExeDir 'WC\TXTEDIT.WMF'
 [IO.File]::Copy($VideoPlOutput, (Join-Path $ExeDir 'WC\VIDEO_PL.WMF'), $true)
 [IO.File]::Copy($VideoPlOutput, (Join-Path $VideoPlProject 'video_pl.wmf'), $true)
 [IO.File]::Copy($FileCrOutput, (Join-Path $ExeDir 'WC\FILE_CR.WMF'), $true)
+[IO.File]::Copy($EspPlayOutput, (Join-Path $ExeDir 'WC\ESPPLAY.WMF'), $true)
 [IO.File]::Copy($TxtHexOutput, (Join-Path $ExeDir 'WC\TXTVIEW.WMF'), $true)
 [IO.File]::Copy($TxtHexVdac2Output, (Join-Path $ExeDir 'WC\TXTVIEW2.WMF'), $true)
 [IO.File]::Copy((Join-Path $TxtHexVdac2Project 'fonts\OFL.txt'),
@@ -1296,7 +1318,7 @@ if ($HashExitCode -ne 0) {
         'WC/TXTVIEW2.WMF', 'WC/TXTVIEW2.LIC', 'WC/UNZIP.WMF',
         'WC/CHKDSK.WMF', 'WC/FTVIEW.WMF', 'WC/VIDEO_PL.WMF', 'WC/PLM.WMF', 'WC/SETUP.WMF',
         'WC/FDI2FDD.WMF', 'WC/FORMAT.WMF', 'WC/FIND.WMF', 'WC/MENU.WMF', 'WC/FILE_CR.WMF',
-        'WC/wc.ini'
+        'WC/ESPPLAY.WMF', 'WC/wc.ini'
     )
     $MismatchPaths = @($Mismatches | ForEach-Object { $_.path })
     $Unexpected = @($MismatchPaths | Where-Object { $ExpectedMismatchPaths -inotcontains $_ })
@@ -1320,13 +1342,14 @@ if ($HashExitCode -ne 0) {
             'WC/FORMAT.WMF' { 'EXTRA_ACTUAL' }
             'WC/FIND.WMF' { 'EXTRA_ACTUAL' }
             'WC/MENU.WMF' { 'EXTRA_ACTUAL' }
+            'WC/ESPPLAY.WMF' { 'EXTRA_ACTUAL' }
             default { $null }
         }
         if ($ExpectedStatus -and $Mismatch.status -ne $ExpectedStatus) {
             throw "Unexpected audit status for $($Mismatch.path): $($Mismatch.status)"
         }
     }
-    Write-Warning 'boot.$C, FILEX, TXTEDIT, TXTVIEW (renamed from RE), TXTVIEW2 with font license, UNZIP, CHKDSK, FTVIEW, VIDEO_PL, PLM plugin manager, SETUP settings plugin, FDI2FDD floppy writer, FORMAT disk formatter, FIND file search, MENU F2 menu with its editor, FILE_CR without the F2 menu, runtime config and Improved history intentionally differ from the reference; all other runtime files match.'
+    Write-Warning 'boot.$C, FILEX, TXTEDIT, TXTVIEW (renamed from RE), TXTVIEW2 with font license, UNZIP, CHKDSK, FTVIEW, VIDEO_PL, PLM plugin manager, SETUP settings plugin, FDI2FDD floppy writer, FORMAT disk formatter, FIND file search, MENU F2 menu with its editor, FILE_CR without the F2 menu, ESPPLAY player on the ESP32, runtime config and Improved history intentionally differ from the reference; all other runtime files match.'
     # Ожидаемые отличия уже строго проверены. Не оставлять код 1
     # verify_hashes.py в $LASTEXITCODE: вызывающий автономный цикл иначе
     # ошибочно принимает успешно завершённую сборку за провал.

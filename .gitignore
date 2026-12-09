@@ -21,3 +21,6 @@ __pycache__/
 /source/plugins/file_cr/build/
 # Ролики TGV — большие файлы, в репозиторий не кладутся.
 *.tgv
+# ESPPLAY: выход сборки плагина и звуковые файлы его тестов (ffmpeg).
+/source/plugins/espplay/build/
+/source/plugins/espplay/test/work/
