@@ -259,6 +259,7 @@ CopyZ:  LD A,(HL)
 ; Enter при маске меньше чем из двух значащих знаков (MaskSignif) поиск не
 ; начинает: строка подсказки становится красной, до следующей правки.
 AskMask:
+        CALL LangFoot
         LD HL,FootMask
         CALL OpenScreen
         XOR A
@@ -283,6 +284,8 @@ AskMask:
         LD A,API_ENTER
         CALL WLD
         JP NZ,.enter
+        CALL LangKey
+        JP NZ,.loop
         LD A,API_UP
         CALL WLD
         JR NZ,.field0
@@ -332,7 +335,7 @@ AskMask:
         EX AF,AF'
         LD A,API_KBSCN                  ; знак с раскладкой
         CALL WLD
-        JR Z,.loop
+        JP Z,.loop
         CALL MaskChar
         JP C,.loop
         LD C,A
@@ -374,6 +377,44 @@ AskMask:
         CALL WLD
         OR A
         RET
+; Ctrl+Shift — сменить язык ввода, как строковый редактор WC (L7143_20 в
+; PS2P, им пользуется F6): флаг LANG общий с WC, знаки API 42 берёт по нему.
+; Затем ждём отпускания (USPO, как там же), чтобы одно нажатие не переключило
+; язык много раз, и выводим подсказку нижней рамки заново — тем же TXTPR, что
+; и PRWOW (строка высота-1, X=0); длина та же, старый текст перекрыт целиком.
+; Выход: Z — Ctrl+Shift не нажаты; NZ — язык сменён.
+LangKey:
+        LD A,API_CTRL
+        CALL WLD
+        RET Z
+        LD A,API_SHIFT
+        CALL WLD
+        RET Z
+        LD A,(WC_LANG)
+        XOR 1
+        LD (WC_LANG),A
+        LD A,API_RELEASE
+        CALL WLD
+        CALL LangFoot
+        LD HL,FootMask
+        LD DE,256*(WIN_H-1)
+        LD IX,Window
+        LD A,API_TXTPR
+        CALL WLD
+        OR 1                            ; NZ: клавиши уже обработаны
+        RET
+; Язык в подсказке нижней рамки окна маски — ENG или RUS по LANG.
+LangFoot:
+        LD A,(WC_LANG)
+        AND 1
+        LD HL,TxtEng
+        JR Z,.copy
+        LD HL,TxtRus
+.copy:  LD DE,FootLang
+        LD BC,3
+        LDIR
+        RET
+
 ; Строка 5 окна маски — подсказка.
 MaskHint:
         LD HL,TxtHint
@@ -1234,7 +1275,15 @@ Decimal32:
 
 ; --- тексты ---------------------------------------------------------------
 
-FootMask:       DB #0E,#09,"Up/Down - field  Enter - search  Esc - exit",0
+; Подсказка окна маски начинается с языка ввода (LangFoot): 48 знаков в
+; рамке шириной WIN_W — отступы по краям поровну.
+FootMask:       DB #0E,#09
+FootLang:       DB "ENG  Up/Down - field  Enter - search  Esc - exit"
+FootMaskLen     EQU $-FootLang
+                DB 0
+        ASSERT (WIN_W-FootMaskLen)%2 == 0, подсказка окна маски не по центру рамки
+TxtEng:         DB "ENG"
+TxtRus:         DB "RUS"
 FootStop:       DB #0E,#09,"Esc - stop",0
 FootKey:        DB #0E,#09,"Press any key",0
 FootList:       DB #0E,#09,"Enter - go to  Esc - new search",0

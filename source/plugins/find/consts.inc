@@ -16,12 +16,16 @@ PATH_PAGE       EQU #F7                 ; пути панелей (MNGP ядра
 PANEL_DEV       EQU 29                  ; +29 панели — устройство 0..6
 PANEL_PATH      EQU 30                  ; +30/31 начало пути в #F7 (от #C000),
 PANEL_PATHEND   EQU 32                  ; +32/33 — #FF за последним «\»
+WC_LANG         EQU #781A               ; LANG строкового редактора WC (PS2P):
+                                        ; 0 — ENG, 1 — RUS; по нему API 42
+                                        ; выдаёт знаки, общий с F6 и TXTEDIT
 
 API_PAGE        EQU 0                   ; MNGC_PL: A' — страница плагина в #C000
 API_PRWOW       EQU 1
 API_RRESB       EQU 2
 API_PRSRW       EQU 3
 API_PRIAT       EQU 4
+API_TXTPR       EQU 11
 API_GEDPL       EQU 15
 API_UP          EQU 17
 API_DOWN        EQU 18
@@ -35,6 +39,8 @@ API_PGUP        EQU 25
 API_PGDN        EQU 26
 API_HOME        EQU 27
 API_END         EQU 28
+API_SHIFT       EQU 40                  ; NZ — Shift нажат (автоповтор не трогает)
+API_CTRL        EQU 41                  ; NZ — Ctrl нажат
 API_KBSCN       EQU 42
 API_DELETE      EQU 43
 API_ANYKEY      EQU 45

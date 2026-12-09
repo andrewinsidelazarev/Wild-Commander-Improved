@@ -32,6 +32,7 @@ PLUGIN_BASE = 0x61              # физическая страница 0 пла
 BRRR = 0x7F28
 FOUND_CL = 0x7F30
 EI_STUB = 0x7F10
+WC_LANG = 0x781A                # LANG строкового редактора WC: 0 — ENG, 1 — RUS
 ROOT_CLUSTER = 2
 
 
@@ -220,8 +221,10 @@ class Window:
 
 
 class WC:
-    def __init__(self, fs, panel_dir, panel_path, keys, hei=25, eoc_early=False, sort=0):
+    def __init__(self, fs, panel_dir, panel_path, keys, hei=25, eoc_early=False, sort=0, lang=0):
         self.fs, self.panel_dir, self.hei = fs, panel_dir, hei
+        self.lang = lang                        # LANG WC при входе в плагин
+        self.prints = []                        # (окно, строка, текст строки) после TXTPR
         self.sort = sort                        # байт +35 панели (Ctrl+F3..F6)
         self.panel_path = panel_path
         self.keys = list(keys)
@@ -276,6 +279,32 @@ class WC:
     def flags(cpu, zero=False, carry=False):
         cpu.f = (0x40 if zero else 0) | (1 if carry else 0)
 
+    def txtpr(self, m, win, hl, y, x):
+        """TXTPR WC (L7828_80) для текстов плагина: #09 — смена цветов (знака
+        не занимает), #0E — по центру строки окна: X=(ширина-длина)/2, длина —
+        знаки от #10 до нуля. Строка D — внутри окна, рамки тоже (0 — верхняя,
+        высота-1 — нижняя: так PRWOW выводит надпись +14)."""
+        assert 0x8000 <= hl < 0xC000, hex(hl)
+        assert 0 <= y < win.h, y
+        while m[hl]:
+            c = m[hl]
+            if c == 0x0E:
+                n, j = 0, hl + 1
+                while m[j]:
+                    assert m[j] >= 0x10 or m[j] == 0x09, hex(m[j])
+                    n += m[j] >= 0x10
+                    j += 1
+                if 0 < n < win.w:
+                    x = (win.w - n) // 2
+            elif c >= 0x10:
+                assert x < win.w, (y, x)
+                win.text[y][x] = c
+                x += 1
+            else:
+                assert c == 0x09, hex(c)
+            hl += 1
+        self.prints.append((win, y, bytes(win.text[y])))
+
     def handle(self, cpu):
         m = cpu.memory
         api = cpu.a
@@ -295,6 +324,9 @@ class WC:
             win = Window(desc)
             self.windows[ix] = win
             self.history.append(win)
+            foot = desc[14] | desc[15] << 8     # надпись нижней рамки
+            if foot:
+                self.txtpr(m, win, foot, win.h - 1, 0)
             self.map(cpu, TXT)
         elif api == 2:
             assert cpu.ix in self.windows, 'закрывается не открытое окно'
@@ -311,8 +343,18 @@ class WC:
         elif api == 4:
             win, y, x, n = self.last
             win.color[y][x:x + n] = bytes([alt_a]) * n
+        elif api == 11:
+            self.txtpr(m, self.windows[cpu.ix], cpu.hl, cpu.d, cpu.e)
+            self.map(cpu, TXT)
         elif api == 15:
             pass
+        elif api == 41:                         # Ctrl держится вместе с Shift
+            hit = self.armed and bool(self.keys) and self.keys[0] == 'CTRL_SHIFT'
+            self.flags(cpu, zero=not hit)
+            return self.ret(cpu)
+        elif api == 40:                         # Shift: Ctrl+Shift снимается здесь
+            self.flags(cpu, zero=not self.key('CTRL_SHIFT'))
+            return self.ret(cpu)
         elif api in keymap:
             self.flags(cpu, zero=not self.key(keymap[api]))
             return self.ret(cpu)
@@ -437,6 +479,7 @@ class Plugin:
             assert m[a] == 0x76
             cpu.set_breakpoint(a)
         m[HEI] = wc.hei
+        m[WC_LANG] = wc.lang
         m[PANEL + 29] = 1
         m[PANEL + 35] = wc.sort
         start = 0x1010
@@ -757,6 +800,36 @@ class FindTests(unittest.TestCase):
         self.assertEqual(left, right, hint)
         self.assertIn(b'Name mask ... [doom', bytes(mask_win.text[2]))
         self.assertIn(b'< Current folder >', bytes(mask_win.text[3]))
+
+    def test_lang_switch(self):
+        """Ctrl+Shift в окне маски — как в F6 (L7143_20 PS2P): LANG WC
+        (#781A) 0 <-> 1. Язык — в начале подсказки нижней рамки, ровно по
+        центру (отступы по 2), меняется на месте; в маску знак не попадает;
+        работает и при выбранном «Search in». Окно открывается с тем языком,
+        с которым пришли. Русская маска находит русское имя."""
+        foot = b'  %s  Up/Down - field  Enter - search  Esc - exit  '
+
+        def footers(wc):
+            win = wc.history[0]
+            self.assertEqual((win.w, win.h), (52, 8))
+            return [t for w, y, t in wc.prints if w is win and y == win.h - 1]
+
+        fs, games = sample_fs()
+        keys = ['CTRL_SHIFT'] + keys_for('игра') + ['ENTER', 'ESC', 'ESC']
+        wc = WC(fs, games, b'1:\\GAMES\\', keys)
+        self.assertEqual(self.plugin.run(wc), 0)
+        self.assertEqual(self.plugin.cpu.memory[WC_LANG], 1)
+        self.assertEqual(footers(wc), [foot % b'ENG', foot % b'RUS'])
+        self.assertIn(b'[' + 'игра'.encode('cp866') + b'_', bytes(wc.history[0].text[2]))
+        self.assertEqual([r[1] for r in self.plugin.results()], ['Игра Doom.txt'.encode('cp866')])
+
+        keys = ['CTRL_SHIFT'] + keys_for('x') + ['TAB', 'CTRL_SHIFT', 'TAB', 'ESC']
+        wc = WC(fs, games, b'1:\\GAMES\\', keys, lang=1)
+        self.assertEqual(self.plugin.run(wc), 0)
+        self.assertEqual(self.plugin.cpu.memory[WC_LANG], 1)
+        self.assertEqual(footers(wc), [foot % b'RUS', foot % b'ENG', foot % b'RUS'])
+        self.assertIn(b'Name mask ... [x___', bytes(wc.history[0].text[2]))
+        self.assertEqual(wc.keys, [])
 
     def test_nothing_found_then_exit(self):
         fs, games = sample_fs()
