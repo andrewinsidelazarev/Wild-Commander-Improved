@@ -1,0 +1,464 @@
+{
+  "date": "2026-12-10",
+  "passed": true,
+  "runtime": {
+    "Help.txt": {
+      "bytes": 1969,
+      "sha256": "fe30041da98e962ab35a0a5c344ce4b911659ed36ac8bf70d54b1e9ec3577f9d"
+    },
+    "WC/BMPV.WMF": {
+      "bytes": 5935,
+      "sha256": "82a707d1fa2ab573f497d9158251f50005b4b7b4129c6b46107cbefe69d13bb4"
+    },
+    "WC/CHKDSK.WMF": {
+      "bytes": 11599,
+      "sha256": "f44b80016dd8e8dea87936ec21b206a066efdbcb5b7d7c0ebb5ce3b9dff562f3"
+    },
+    "WC/CLOCK.WMF": {
+      "bytes": 75009,
+      "sha256": "8957c4d0cb2d5437fdb90c8a2adec10663e52118e54c0d74e584546dd5626998"
+    },
+    "WC/COMPILER.WMF": {
+      "bytes": 18412,
+      "sha256": "29d2c7f9db3f546909206aeca3c0bab970c9a57f880307f411a4e20a53470693"
+    },
+    "WC/FDI2FDD.WMF": {
+      "bytes": 7168,
+      "sha256": "25f20eb5dc9e343fa109d130a1fa6640d4ccdaf4c8c434b65a90ed525bb1e747"
+    },
+    "WC/FILEX.WMF": {
+      "bytes": 15908,
+      "sha256": "5de91a15466ee13498539af883beffa81acc85924f9807763482bbec4425ece3"
+    },
+    "WC/FILE_CR.WMF": {
+      "bytes": 17681,
+      "sha256": "ddd2603d2b2791866aea69b693ebcd6727b55ac9c7a48f63e8b55a06a9b2167b"
+    },
+    "WC/FIND.WMF": {
+      "bytes": 6656,
+      "sha256": "adb13d498386f292671e7dbfa8b9c9ad4f7df4291ef95980d496066e79de28c8"
+    },
+    "WC/FORMAT.WMF": {
+      "bytes": 7168,
+      "sha256": "ea3390df4eee6a74f50d0144b30bc215708d24aad1a7f4880e30817cbf4cafbc"
+    },
+    "WC/FTVIEW.WMF": {
+      "bytes": 49664,
+      "sha256": "da52fce35e3dc992253961c0d67a62086420977d498cbade8b8ec8d9efa48547"
+    },
+    "WC/GIFVIEW.WMF": {
+      "bytes": 3298,
+      "sha256": "49162fa8e3eade9259cdf2bf1269065120eb394efb31a5e69208078322c2bb82"
+    },
+    "WC/GSPLAYER.WMF": {
+      "bytes": 12534,
+      "sha256": "69c40c10631e14663986c88c62f1216cb14227c442fd91fe023aff841b29aeeb"
+    },
+    "WC/ILBMVIEW.WMF": {
+      "bytes": 18944,
+      "sha256": "5ff5186062e9531190596c2f96a8356440f4f0c97ddd580c12fe1d69df3a335b"
+    },
+    "WC/MCGSV.WMF": {
+      "bytes": 2154,
+      "sha256": "929e23debd0d6508e9f9d1d6f668aacd31d8724c69ced95154dfd01cb1d9ca62"
+    },
+    "WC/MENU.WMF": {
+      "bytes": 16896,
+      "sha256": "b487f5e86f1a28b05ebac6266b3656ed48de98f0928f6c695da14de94c128a05"
+    },
+    "WC/MENU/Hrust v1.3.spg": {
+      "bytes": 9762,
+      "sha256": "7609625d462b3e9a143561564f7b179be9e901ca0f742df598e68a6722d9fb20"
+    },
+    "WC/MENU/RUD v2.42.spg": {
+      "bytes": 14553,
+      "sha256": "45049127c571bf1a10fbc941583ea77a4f796df60511f7bff77ab070dd4cfba9"
+    },
+    "WC/MENU/WDC v1.60.$C": {
+      "bytes": 21777,
+      "sha256": "9bd3ca4886227769ae3727a5bf2840af4b8676680822004523db265535f1490e"
+    },
+    "WC/MOUNTER.WMF": {
+      "bytes": 42482,
+      "sha256": "4c0756cafb0a42ea6a669313b0d56c2f8d6cb0b31770a8e7d4d1b0ee7411e6d0"
+    },
+    "WC/PLASMATW.WMF": {
+      "bytes": 44032,
+      "sha256": "c4de7bc6a614d04766b5ce045c5bb260bcafef8c55c0dcf9a681a091d6832f85"
+    },
+    "WC/PLM.WMF": {
+      "bytes": 6524,
+      "sha256": "506d7da0a9d685aa1800007e304cacda4accbcbef7340d3767353d77be974ecc"
+    },
+    "WC/ROM_PROG.WMF": {
+      "bytes": 2022,
+      "sha256": "c33dc920ed9327a64fc2bb171ce11a5abd79563d2dca67cb547a90053328c7f8"
+    },
+    "WC/SCRSAVER.WMF": {
+      "bytes": 819,
+      "sha256": "28d0e101dc52dc3863ac7ed639d58e6d08338d9fcac6dcf67e5661b244dc575e"
+    },
+    "WC/SETIME.WMF": {
+      "bytes": 1762,
+      "sha256": "5cd01fe56b427f31a0c48940893dbcebb2abf0fba2591932ea4984e4c2e2fab1"
+    },
+    "WC/SETUP.WMF": {
+      "bytes": 6656,
+      "sha256": "2a2ad2f5ba58ce4f05f38e0ce4de44b085e972740c3f43aa6999936f91f25f3b"
+    },
+    "WC/TAPM.WMF": {
+      "bytes": 53760,
+      "sha256": "d12797aa0f40aacc0facd66b1deddb8a5f45da597ca2a67479f1f5eb23ea0103"
+    },
+    "WC/TRDUMP.WMF": {
+      "bytes": 6137,
+      "sha256": "e8c07419396538b457a3d45a2662c4c452482ce584c31217f05bca8d17650845"
+    },
+    "WC/TRDisp.wmf": {
+      "bytes": 8552,
+      "sha256": "508cd851a69d0f93188862f02f0d1f936eb4bd331c1ea98ea38019d18fc63a43"
+    },
+    "WC/TXTEDIT.WMF": {
+      "bytes": 11311,
+      "sha256": "cd49aa5623db7288703bcb562d87d90134503cac6ef7e2e0eaa2214f42fcf8a3"
+    },
+    "WC/TXTVIEW.WMF": {
+      "bytes": 7168,
+      "sha256": "82a0886acb6fe53f356f9a3d052535529d1bd533bedaebb72bbf9c9cb4c4eebd"
+    },
+    "WC/TXTVIEW2.LIC": {
+      "bytes": 4377,
+      "sha256": "0dab92d0544f7b233403f14b84a663bdbfa746982eda629e7f4f9ffe1b036feb"
+    },
+    "WC/TXTVIEW2.WMF": {
+      "bytes": 158208,
+      "sha256": "e1d7dcee844774d19ec7280557316938d0e1b71bb229d8548dd9e8717f64d1fb"
+    },
+    "WC/UNZIP.WMF": {
+      "bytes": 16896,
+      "sha256": "472f304c9e235fdc431e1b4a334c1770fbb66d51e9c55693e9eb9de26e7ca4d8"
+    },
+    "WC/VIDEO_PL.WMF": {
+      "bytes": 3796,
+      "sha256": "28cd7750fb1da4393746657250c3916f5e6d9cfc405aed123eb086d577ab508c"
+    },
+    "WC/WPLAYER.WMF": {
+      "bytes": 29407,
+      "sha256": "dbabc08bf4f501fd8a07df3cc19ded870fda717b9c5d6a2dd0bdac60ba3a4d34"
+    },
+    "WC/wc.ini": {
+      "bytes": 1705,
+      "sha256": "5af443a6d1390bc13967136402186937477aa5b4aed74824e3229f79fe7c3db0"
+    },
+    "WC/wc.mnu": {
+      "bytes": 127,
+      "sha256": "1ef183a2f0b5bb3400d248b5f7cdd92ab8367c1ec626ab092f9850714542ed11"
+    },
+    "WC_History.txt": {
+      "bytes": 117142,
+      "sha256": "63e7f1fe3133e1c449b60be926449888a8a003bd6243aa85be6c18bafa692085"
+    },
+    "WC_todo.txt": {
+      "bytes": 2130,
+      "sha256": "4a0354f31d95303a988e3b852519905c4cea1dcb17cd9cc730b96299ae52664f"
+    },
+    "boot.$C": {
+      "bytes": 30838,
+      "sha256": "68fe7c858a0ad54cac4a0c3bc5714afd5982436081761f98ef77f129190f1016"
+    }
+  },
+  "changed_since_2026_12_09": [
+    "WC/PLM.WMF",
+    "WC_History.txt",
+    "boot.$C"
+  ],
+  "boot": {
+    "bytes": 30838,
+    "sha256": "68fe7c858a0ad54cac4a0c3bc5714afd5982436081761f98ef77f129190f1016",
+    "limit_bytes": 32768,
+    "tail_room_bytes": 1930,
+    "note": "BIOS TS-Conf читает boot.$c целыми кластерами: файл не длиннее 32768 байт; штамп сборки общий с FILEX.WMF выпуска 2026-12-09 (расширение ядра не менялось)"
+  },
+  "abi": {
+    "entry_count": 18,
+    "passed": true,
+    "entries": {
+      "START": "0x4000",
+      "NXTETY2": "0x4067",
+      "NXTETY": "0x413f",
+      "LOAD512": "0x43a0",
+      "SAVE512": "0x4398",
+      "CURIT": "0x44a5",
+      "GIPAG": "0x44d7",
+      "MKSG": "0x4880",
+      "DLSG": "0x49b4",
+      "SRHDRN": "0x4a4c",
+      "MKFILE": "0x4d34",
+      "MKDIR": "0x4d5b",
+      "DELFL": "0x4cdd",
+      "RENAME": "0x4d13",
+      "HDD": "0x4e71",
+      "DOS_SWP": "0x4ff8",
+      "DEHR": "0x5aaa",
+      "END": "0x5bf2"
+    },
+    "guard_in_build": true,
+    "unchanged_since": "2026-09-19"
+  },
+  "tests": {
+    "full_build_passed": true,
+    "build_log_sha256": "450308ef194a4d1bae383fbf55bdfa85012a2b90a8a879f52b2601d1f04e0611",
+    "unittest_runs": [
+      {
+        "tests": 24,
+        "status": "OK"
+      },
+      {
+        "tests": 17,
+        "status": "OK"
+      },
+      {
+        "tests": 44,
+        "status": "OK"
+      },
+      {
+        "tests": 10,
+        "status": "OK"
+      },
+      {
+        "tests": 8,
+        "status": "OK"
+      },
+      {
+        "tests": 4,
+        "status": "OK"
+      },
+      {
+        "tests": 114,
+        "status": "OK"
+      },
+      {
+        "tests": 108,
+        "status": "OK"
+      },
+      {
+        "tests": 13,
+        "status": "OK"
+      },
+      {
+        "tests": 30,
+        "status": "OK"
+      },
+      {
+        "tests": 78,
+        "status": "OK"
+      },
+      {
+        "tests": 36,
+        "status": "OK"
+      },
+      {
+        "tests": 5,
+        "status": "OK"
+      },
+      {
+        "tests": 21,
+        "status": "OK"
+      },
+      {
+        "tests": 2,
+        "status": "OK"
+      },
+      {
+        "tests": 55,
+        "status": "OK"
+      },
+      {
+        "tests": 1,
+        "status": "OK"
+      },
+      {
+        "tests": 2,
+        "status": "OK"
+      },
+      {
+        "tests": 23,
+        "status": "OK"
+      },
+      {
+        "tests": 8,
+        "status": "OK"
+      },
+      {
+        "tests": 19,
+        "status": "OK"
+      },
+      {
+        "tests": 14,
+        "status": "OK"
+      },
+      {
+        "tests": 3,
+        "status": "OK"
+      },
+      {
+        "tests": 9,
+        "status": "OK"
+      },
+      {
+        "tests": 4,
+        "status": "OK"
+      },
+      {
+        "tests": 39,
+        "status": "OK"
+      },
+      {
+        "tests": 74,
+        "status": "OK"
+      },
+      {
+        "tests": 31,
+        "status": "OK"
+      },
+      {
+        "tests": 23,
+        "status": "OK"
+      },
+      {
+        "tests": 8,
+        "status": "OK"
+      },
+      {
+        "tests": 21,
+        "status": "OK"
+      },
+      {
+        "tests": 24,
+        "status": "OK"
+      },
+      {
+        "tests": 2,
+        "status": "OK"
+      },
+      {
+        "tests": 17,
+        "status": "OK"
+      },
+      {
+        "tests": 6,
+        "status": "OK"
+      },
+      {
+        "tests": 24,
+        "status": "OK"
+      },
+      {
+        "tests": 9,
+        "status": "OK"
+      },
+      {
+        "tests": 34,
+        "status": "OK"
+      },
+      {
+        "tests": 16,
+        "status": "OK"
+      },
+      {
+        "tests": 18,
+        "status": "OK"
+      },
+      {
+        "tests": 34,
+        "status": "OK"
+      }
+    ],
+    "unittest_tests_total": 1032,
+    "suites": [
+      "test_allocator_wrap.py",
+      "test_boot_resources.py",
+      "test_copy_window.py",
+      "test_core32_regressions.py",
+      "test_core_driver_fixes.py",
+      "test_crash_paths.py",
+      "test_dates_api.py",
+      "test_dir_reuse.py",
+      "test_fat_allocator_hint.py",
+      "test_fat_stream_cache.py",
+      "test_file_time.py",
+      "test_filex_abi.py",
+      "test_filex_chain.py",
+      "test_filex_move.py",
+      "test_filex_overlay.py",
+      "test_filex_time.py",
+      "test_filex_truncate.py",
+      "test_full_plugin_table.py",
+      "test_io_failures.py",
+      "test_key_release.py",
+      "test_lfn_namespace.py",
+      "test_media_guard.py",
+      "test_overwrite_path.py",
+      "test_panel_top_clamp.py",
+      "test_plugin_goto.py",
+      "test_plugin_manager.py",
+      "test_plugin_panel_refresh.py",
+      "test_rename.py",
+      "test_resident_call.py",
+      "test_sdzc_guard.py",
+      "test_setup_plugin.py",
+      "test_sfn_alias.py",
+      "test_spi_idle.py",
+      "test_txtedit_editing.py",
+      "test_txtedit_features.py",
+      "test_txtedit_navigation.py",
+      "test_txtedit_safety.py",
+      "test_txthex_viewer.py",
+      "test_volume_limit.py",
+      "test_wcfx_copy_bounds.py",
+      "test_wcini_version.py",
+      "test_wmf_dynamic.py"
+    ]
+  },
+  "unreal_runs": [
+    {
+      "build": "boot.$C 68fe7c85 + PLM.WMF 506d7da0 (sd_new) против выпуска 2026-12-09 (sd_old)",
+      "date": "2026-12-09",
+      "case": "unreal-ng: панель после удаления последних файлов (Build/integrate-prs-20261209/run.py fold)",
+      "results": {
+        "сценарий": "каталог BIG на 330 файлов в обеих панелях, левая в конце списка (верх 312); в правой отмечены f250..f329, F8 — «Delete 0080 files/dirs?», OK",
+        "выпуск 2026-12-09": "обе панели после удаления показывают удалённые f311..f329; End в удалявшей панели — настоящий конец f231..f249",
+        "этот выпуск": "обе панели сразу на f231..f249"
+      },
+      "passed": true
+    },
+    {
+      "build": "boot.$C 68fe7c85 + PLM.WMF 506d7da0 против выпуска 2026-12-09",
+      "date": "2026-12-09",
+      "case": "unreal-ng: опции wc.ini в таблице заголовков (страница #60) и в плагинах (run.py plm, tap)",
+      "results": {
+        "таблица": "выпуск 2026-12-09: +1..+10 — байты кластера (MOUNTER a4 01, TXTEDIT d4 01, GSPLAYER 95 01, TAPM c1 01); этот выпуск: MOUNTER 02 01 01 01, TXTEDIT 02, GSPLAYER 02, TAPM 03 02 01 02, кластер и отметка — в +230..+235",
+        "TXTEDIT -highlight=off": "выпуск 2026-12-09 подсвечивает TEST.ASM; этот выпуск — без подсветки",
+        "TAPM -loading=real -basic=48": "выпуск 2026-12-09: Loading FAST, ROM Basic128; этот выпуск: Loading REAL, ROM Basic48"
+      },
+      "passed": true
+    },
+    {
+      "build": "Build/boot.payload.bin и Build/PLM.WMF этой сборки",
+      "date": "2026-12-09",
+      "case": "машинные тесты из исправлений (в выпускной сборке)",
+      "results": {
+        "test_panel_top_clamp.py": "верх списка 300/100, 300/200, #0201/#0150 — последняя страница",
+        "test_resident_call.py": "#6028: процедура выполнена, страница плагина и прежняя в порту #12AF, PG8, BC и DE сохранены, образец шлюза не изменён",
+        "test_plugin_manager.py Options": "опции +1..+10 переживают REGISTER, TOUCH, вытеснение и LOAD_PLUGIN; кластер и отметка — в своих полях"
+      },
+      "passed": true
+    }
+  ],
+  "physical_zx_evolution": {
+    "date": "2026-12-09",
+    "checked": "на ZX Evolution пользователя по SMB залиты и сверены обратным чтением побайтно boot.$C 68fe7c85 (30838 байт) и PLM.WMF 506d7da0 (6524) этого выпуска, FILEX.WMF 5de91a15 на карте тот же; TAPM на TEST.TAP с wc.ini пользователя (-loading=real -basic=48) показывает Loading: REAL и ROM: Basic48 (в выпуске 2026-12-09 — FAST и Basic128)"
+  },
+  "physical_zx_evolution_tested": true,
+  "validation_scope": "Собранный код Z80, машинные тесты ядра и плагинов, прогоны настоящего WC в unreal-ng против выпуска 2026-12-09; файлы этого выпуска работают на физическом ZX Evolution пользователя."
+}
