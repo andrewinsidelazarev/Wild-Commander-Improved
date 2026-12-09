@@ -1015,6 +1015,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Plugin panel refresh machine tests failed.' }
 & python (Join-Path $ProjectRoot 'tests\core32_unreal\test_plugin_goto.py')
 if ($LASTEXITCODE -ne 0) { throw 'Plugin goto machine tests failed.' }
 
+# Верх списка после перечитывания каталога: сравнение с числом записей
+# 16-битное (FOLD, L6011_29; 2026-12-09).
+& python (Join-Path $ProjectRoot 'tests\core32_unreal\test_panel_top_clamp.py')
+if ($LASTEXITCODE -ne 0) { throw 'Panel top clamp machine tests failed.' }
+
 & python (Join-Path $ProjectRoot 'tests\core32_unreal\test_wcini_version.py')
 if ($LASTEXITCODE -ne 0) { throw 'WCINI version compatibility tests failed.' }
 
