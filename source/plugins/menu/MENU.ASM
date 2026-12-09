@@ -4,16 +4,18 @@
 ; подпись F2 — +198. F2 — меню из wc.mnu в каталоге WC: пункт — «K: подпись»
 ; и путь «menu\имя.spg» (или .$C), K — клавиша; запуск — своим загрузчиком.
 ; Код F2 перенесён из FILE_CR.WMF (KOSHI/MGN) — f2menu.inc; FILE_CR с тех
-; пор только создаёт файлы. Редактор (F10) показывает файлы .spg и .$C
-; папки /WC/MENU: отмеченные — пункты меню в порядке строк, у каждого
-; клавиша; F2 в редакторе пишет wc.mnu заново (store.inc, editor.inc).
+; пор только создаёт файлы. Редактор (F10) показывает пункты wc.mnu (пути и
+; подписи как в нём, в том числе не из /WC/MENU) и файлы .spg и .$C папки
+; /WC/MENU: отмеченные — пункты меню в порядке строк, у каждого клавиша;
+; Ins — файл из любого каталога (picker.inc), F4 — подпись (caption.inc);
+; F2 в редакторе пишет wc.mnu заново (store.inc, editor.inc).
         DEVICE ZXSPECTRUM128
         ORG 0
 FileStart:
         DS 16,0
         DB "WildCommanderMDL",#10,0
         DB PAGES,0                      ; +34 страниц, +35 страница входа
-        DB 0,(CodeEnd-CodeStart+511)/512
+        DB 0,(Code2End-CodeStart+511)/512
         DS 10,0
         DS 15,0
         DB 0
@@ -124,7 +126,14 @@ EditEntry:
         INCLUDE "state.inc"
 CodeEnd:
         ASSERT CodeEnd <= LOBU
+; Вторая часть кода — за буферами F2 и редактора (consts.inc: PART2); в
+; файле промежуток — нули, грузится одним блоком с первой частью.
+        DS PART2-$,0
+        INCLUDE "picker.inc"
+        INCLUDE "caption.inc"
+Code2End:
+        ASSERT Code2End <= #C000
         ENT
-        DS ((CodeEnd-CodeStart+511)/512)*512-(CodeEnd-CodeStart),0
+        DS ((Code2End-CodeStart+511)/512)*512-(Code2End-CodeStart),0
 FileEnd:
         SAVEBIN "build/MENU.WMF",FileStart,FileEnd-FileStart

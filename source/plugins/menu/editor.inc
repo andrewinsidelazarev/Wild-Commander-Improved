@@ -1,32 +1,40 @@
-; editor.inc — окно редактора меню F2 (пункт F10). Одна панель: файлы .spg
-; и .$C папки /WC/MENU; отмеченные — пункты меню F2 в порядке строк, у
-; каждого клавиша. Окно по центру экрана (X, Y = 255 — центрирует WC) в
-; любом текстовом режиме; строк списка — сколько файлов, но не больше
-; HEI-ROWS_GAP, дальше — прокрутка с полосой на правой рамке, как в FIND.
+; editor.inc — окно редактора меню F2 (пункт F10). Одна панель: пункты
+; wc.mnu (пути как в нём — и не из /WC/MENU) и файлы .spg и .$C папки
+; /WC/MENU; отмеченные — пункты меню F2 в порядке строк, у каждого клавиша.
+; Окно по центру экрана (X, Y = 255 — центрирует WC) в любом текстовом
+; режиме; строк списка — сколько записей, но не больше HEI-ROWS_GAP, дальше —
+; прокрутка с полосой на правой рамке, как в FIND.
 ;
 ; Строки окна: 0 — рамка с заголовком; 1 — пусто; LIST_Y..Rows+1 — список;
-; Rows+2 — пусто; Rows+3 — разделитель; Rows+4 — строка статуса (в ней же
-; кнопки YES/NO вопроса при выходе); Rows+5 — рамка с подсказкой клавиш.
+; Rows+2 — пусто; Rows+3 — разделитель; Rows+4 — путь строки курсора (как в
+; wc.mnu; файла нет — красным); Rows+5 — строка статуса (в ней же кнопки
+; YES/NO вопроса при выходе); Rows+6 — рамка с подсказкой клавиш. Окно выбора
+; файла (Ins, picker.inc) — на его месте, те же строки без статуса.
 
 WIN_W           EQU 62
 TEXT_W          EQU WIN_W-2             ; 60
-ROWS_GAP        EQU 11                  ; окно не выше HEI-5
+ROWS_GAP        EQU 12                  ; окно не выше HEI-5
 LIST_Y          EQU 2
 COL_WINDOW      EQU #1F                 ; как FIND: фон синий, текст белый
 COL_CURSOR      EQU #F0
 COL_TITLE       EQU #F1                 ; заголовок: тетрады окна местами
 COL_MARK        EQU #F2                 ; «*» заголовка: красная на белом
+COL_MISS        EQU #1A                 ; пункт без файла: красный на синем
+COL_MISS_CUR    EQU #F2                 ; он же под курсором: красный на белом
 COL_ALERT       EQU %00101111           ; как ERWND: фон красный, текст белый
-; Строка списка (LINE — с колонки 1 окна): «[x]», клавиша, подпись (имя без
-; расширения; длиннее CAP_W — начало и «...»), расширение справа. Поля по
-; краям — по два знака.
+; Строка списка (LINE — с колонки 1 окна): «[x]», клавиша, подпись (длиннее
+; CAP_W — начало и «...»), расширение файла справа. Поля по краям — по два
+; знака.
 X_BOX           EQU 2
 X_KEY           EQU 7
 X_CAP           EQU 11
 CAP_W           EQU 43
 X_EXT           EQU 57                  ; последний знак расширения
+PATH_W          EQU TEXT_W-4            ; строка пути: с колонки 2, поле — 2
+MISS_W          EQU PATH_W-18           ; путь пункта без файла и TxtNotFound
         ASSERT X_CAP+CAP_W+1+3 == X_EXT+1
         ASSERT X_EXT+3 == TEXT_W
+        ASSERT X_CAP+CAPTION_MAX < X_EXT-3  ; поле правки подписи — до «]»
 TITLE_X         EQU (WIN_W-8)/2         ; «*F2 MENU»; без «*» — с той же колонки
 
 ; --- цикл -------------------------------------------------------------------
@@ -45,19 +53,85 @@ Editor:
         LD A,API_F2
         CALL Wc
         JP NZ,.save
+        LD A,API_INS
+        CALL Wc
+        JR NZ,.ins
         LD HL,(Count)
         LD A,H
         OR L
-        JR Z,.loop                      ; файлов нет: только F2 и Esc
+        JR Z,.loop                      ; записей нет: только Ins, F2 и Esc
         LD A,API_SPACE
         CALL Wc
-        JP NZ,.space
+        JR NZ,.space
+        LD A,API_F4
+        CALL Wc
+        JR NZ,.f4
         LD A,API_F5
         CALL Wc
-        JP NZ,.f5
+        JR NZ,.f5
         LD A,API_F6
         CALL Wc
-        JP NZ,.f6
+        JR NZ,.f6
+        CALL NavKeys
+        JR NZ,.quiet
+        LD A,1                          ; сырой стол: латиница строчными
+        EX AF,AF'
+        LD A,API_KBSCN
+        CALL Wc
+        JR Z,.loop
+        CALL NormKey
+        OR A
+        JR Z,.loop
+        PUSH AF
+        CALL Quiet
+        POP AF
+        CALL SetKey
+        JR .redraw
+.quiet: CALL Quiet
+        JR .redraw
+.space: CALL Quiet
+        CALL Toggle
+        JR .redraw
+.f4:    CALL Quiet
+        CALL EditCaption
+        JR .redraw
+.f5:    CALL Quiet
+        CALL MoveUp
+        JR .redraw
+.f6:    CALL Quiet
+        CALL MoveDown
+        JP .redraw
+.ins:   CALL Quiet
+        LD A,(OnCount)                  ; меню полно — и выбирать незачем
+        CP MENU_MAX
+        JR C,.pick
+        LD HL,MsgFull
+        CALL Alert
+        LD A,API_RELEASE
+        CALL Wc
+        JP .redraw
+.pick:  CALL Picker
+        JP .redraw
+.save:  CALL Quiet
+        CALL Save
+        LD A,API_RELEASE                ; F2 не повторяется, пока держат
+        CALL Wc
+        JP .redraw
+.esc:   LD A,(Modified)
+        OR A
+        JR Z,.quit
+        LD A,(CanSave)
+        OR A
+        JR Z,.quit                      ; записать всё равно нельзя
+        CALL Ask
+        JP NZ,.redraw
+.quit:  LD IX,Window
+        LD A,API_RRESB
+        JP Wc
+
+; Стрелки, PgUp/PgDn, Home/End — курсор Sel в пределах 0..Count-1 (Count не
+; 0), Top — чтобы он был виден. NZ — клавиша была; Z — нет.
+NavKeys:
         LD BC,-1
         LD A,API_UP
         CALL Wc
@@ -88,24 +162,11 @@ Editor:
         JR NZ,.home
         LD A,API_END
         CALL Wc
-        JR NZ,.end
-        LD A,1                          ; сырой стол: латиница строчными
-        EX AF,AF'
-        LD A,API_KBSCN
-        CALL Wc
-        JP Z,.loop
-        CALL NormKey
-        OR A
-        JP Z,.loop
-        PUSH AF
-        CALL Quiet
-        POP AF
-        CALL SetKey
-        JP .redraw
-.home:  LD HL,0
-        JR .set
-.end:   LD HL,(Count)
+        RET Z
+        LD HL,(Count)
         DEC HL
+        JR .set
+.home:  LD HL,0
         JR .set
 .move:  LD HL,(Sel)                     ; Sel + BC в пределах 0..Count-1
         BIT 7,B
@@ -125,33 +186,8 @@ Editor:
         LD HL,0
 .set:   LD (Sel),HL
         CALL KeepVisible
-        CALL Quiet
-        JP .redraw
-.space: CALL Quiet
-        CALL Toggle
-        JP .redraw
-.f5:    CALL Quiet
-        CALL MoveUp
-        JP .redraw
-.f6:    CALL Quiet
-        CALL MoveDown
-        JP .redraw
-.save:  CALL Quiet
-        CALL Save
-        LD A,API_RELEASE                ; F2 не повторяется, пока держат
-        CALL Wc
-        JP .redraw
-.esc:   LD A,(Modified)
-        OR A
-        JR Z,.quit
-        LD A,(CanSave)
-        OR A
-        JR Z,.quit                      ; записать всё равно нельзя
-        CALL Ask
-        JP NZ,.redraw
-.quit:  LD IX,Window
-        LD A,API_RRESB
-        JP Wc
+        OR 1                            ; NZ
+        RET
 
 ; Сообщение строки статуса — снять (до следующей клавиши оно и жило).
 Quiet:  LD HL,0
@@ -166,18 +202,17 @@ Quiet:  LD HL,0
 ; снимается). Двадцать первого пункта нет — красная строка.
 Toggle: LD HL,(Sel)
         CALL ItemAt
-        LD A,(HL)                       ; REC_FLAGS
-        OR A
+        BIT 0,(HL)                      ; FLAG_ON
         JR NZ,.off
         LD A,(OnCount)
         CP MENU_MAX
         JR NC,.full
         INC A
         LD (OnCount),A
-        LD (HL),1
+        SET 0,(HL)
         CALL GiveKey
         JR Changed
-.off:   LD (HL),0
+.off:   RES 0,(HL)
         INC HL
         LD (HL),0                       ; у неотмеченных клавиши нет
         LD HL,OnCount
@@ -193,8 +228,7 @@ SetKey: LD B,A
         LD HL,(Sel)
         CALL ItemAt
         POP BC
-        LD A,(HL)                       ; REC_FLAGS
-        OR A
+        BIT 0,(HL)                      ; FLAG_ON
         RET Z
         INC HL                          ; REC_KEY
         LD A,(HL)
@@ -290,7 +324,7 @@ Ask:    CALL Question
         LD A,API_YN
         JP Wc
 
-; Строки списка и статуса — пусты, вопрос — в средней строке списка.
+; Строки списка, пути и статуса — пусты, вопрос — в средней строке списка.
 Question:
         LD A,(Rows)
         LD B,A
@@ -304,10 +338,10 @@ Question:
         POP BC
         INC D
         DJNZ .clear
-        CALL FillLine
+        CALL PathY
+        CALL .blank
         CALL StatusY
-        LD A,COL_WINDOW
-        CALL PutLine
+        CALL .blank
         LD A,(Rows)
         DEC A
         SRL A
@@ -315,10 +349,15 @@ Question:
         LD D,A
         LD HL,MsgAsk
         JP CenterRow
+.blank: CALL FillLine
+        LD A,COL_WINDOW
+        JP PutLine
 
 ; --- окно -------------------------------------------------------------------
 
-; Строк списка — сколько файлов, но от 1 до HEI-ROWS_GAP.
+; Редактор: строк списка — сколько записей, но от 1 до HEI-ROWS_GAP. Окно
+; выбора (Mode=1): строк — HEI-ROWS_GAP+1 всегда, статуса нет, свои заголовок
+; и подсказка.
 OpenWindow:
         LD HL,WinTemplate
         LD DE,Window
@@ -327,6 +366,21 @@ OpenWindow:
         LD A,(HEI)
         SUB ROWS_GAP
         LD B,A
+        LD A,(Mode)
+        OR A
+        JR Z,.editor
+        LD A,2                          ; разделитель над строкой пути
+        LD (Window+10),A
+        LD HL,TxtPickTitle
+        LD (Window+12),HL
+        LD HL,FootPick
+        LD (Window+14),HL
+        LD A,B
+        INC A
+        LD (Rows),A
+        ADD A,6
+        JR .open
+.editor:
         LD HL,(Count)
         LD A,H
         OR A
@@ -340,20 +394,24 @@ OpenWindow:
         JR NZ,.some
         INC A
 .some:  LD (Rows),A
-        ADD A,6
-        LD (Window+5),A
+        ADD A,7
+.open:  LD (Window+5),A
         LD IX,Window
         LD A,API_PRWOW
         JP Wc
 WinTemplate:
         DB #84,0,255,255,WIN_W,0,COL_WINDOW,0
         DW 0
-        DB 2,0                          ; разделитель над строкой статуса
+        DB 3,0                          ; разделитель над строкой пути
         DW 0,FootKeys,0,0,0             ; заголовок рисует DrawTitle
 
 Paint:  CALL DrawTitle
         CALL ListRows
         CALL ScrollBar
+        LD A,(Mode)
+        OR A
+        JP NZ,PickPathRow
+        CALL PathRow
 ; Строка статуса: сообщение до следующей клавиши; иначе — почему записи нет
 ; (красным); иначе — сколько пунктов в меню.
 StatusRow:
@@ -378,6 +436,45 @@ StatusY:
         SUB 2
         LD D,A
         RET
+PathY:  LD A,(Rows)
+        ADD A,LIST_Y+2
+        LD D,A
+        RET
+
+; Строка пути: путь записи курсора как в wc.mnu (длинный — «...» и конец);
+; файла нет — короче, с TxtNotFound, красным.
+PathRow:
+        CALL FillLine
+        LD HL,(Count)
+        LD A,H
+        OR L
+        LD A,COL_WINDOW
+        JR Z,.put
+        LD HL,(Sel)
+        CALL ItemAt
+        LD A,(HL)                       ; REC_FLAGS
+        INC HL
+        INC HL
+        INC HL
+        LD C,(HL)                       ; REC_LEN
+        LD B,0
+        INC HL
+        LD DE,LINE+2
+        BIT 1,A                         ; FLAG_MISS
+        LD A,PATH_W
+        JR Z,.fit
+        LD A,MISS_W
+        CALL FitEnd
+        LD HL,TxtNotFound
+        CALL CopyZ
+        LD A,COL_MISS
+        JR .put
+.fit:   CALL FitEnd
+        LD A,COL_WINDOW
+.put:   PUSH AF
+        CALL PathY
+        POP AF
+        JP PutLine
 
 ; «Menu items: NN of 20» (NN — справа в двух знаках: длина всегда чётная) —
 ; в NUMBUF. Выход: HL = NUMBUF.
@@ -409,8 +506,12 @@ CountText:
         RET
 
 ; Заголовок в строке 0: «F2 MENU» или «*F2 MENU» («*» красная) с колонки
-; TITLE_X; клетки, где заголовка нет, — снова рамка.
+; TITLE_X; клетки, где заголовка нет, — снова рамка. Окно выбора — со своим
+; заголовком (PRWOW).
 DrawTitle:
+        LD A,(Mode)
+        OR A
+        RET NZ
         LD HL,TitleBar
         LD BC,8
         LD A,COL_WINDOW
@@ -438,27 +539,42 @@ DrawTitle:
         POP AF
         JP PaintA
 
-; Строки списка с Top, курсор на Sel. Файлов нет — строка-пояснение.
+; Строки списка с Top, курсор на Sel. Записей нет — строка-пояснение.
 ListRows:
         LD HL,(Top)
         LD (RowItem),HL
         LD A,LIST_Y
 .row:   LD (RowY),A
         CALL FillLine
+        XOR A
+        LD (RowMiss),A
         LD HL,(RowItem)
         LD DE,(Count)
         OR A
         SBC HL,DE
         JR NC,.paint                    ; за концом — пустая строка
         ADD HL,DE
+        LD A,(Mode)
+        OR A
+        JR NZ,.pick
         CALL ItemLine
+        JR .paint
+.pick:  CALL PickLine
 .paint: LD HL,(RowItem)
         LD DE,(Sel)
         OR A
         SBC HL,DE
+        LD A,(RowMiss)
+        JR Z,.cur
+        OR A
+        LD A,COL_WINDOW
+        JR Z,.color
+        LD A,COL_MISS
+        JR .color
+.cur:   OR A
         LD A,COL_CURSOR
         JR Z,.color
-        LD A,COL_WINDOW
+        LD A,COL_MISS_CUR
 .color: PUSH AF
         LD A,(RowY)
         LD D,A
@@ -479,48 +595,62 @@ ListRows:
         OR L
         RET NZ
         LD HL,TxtEmpty
-        LD D,LIST_Y
+        LD A,(Mode)
+        OR A
+        JR Z,.empty
+        LD HL,TxtNoPick
+.empty: LD D,LIST_Y
         JP CenterRow
 
-; LINE — строка файла номер HL.
+; LINE — строка записи номер HL; RowMiss — файла нет.
 ItemLine:
         CALL ItemAt
+        PUSH HL
         LD A,'['
         LD (LINE+X_BOX),A
         LD A,']'
         LD (LINE+X_BOX+2),A
         LD A,(HL)                       ; REC_FLAGS
         INC HL
-        OR A
+        BIT 1,A                         ; FLAG_MISS
+        JR Z,.found
+        LD (RowMiss),A
+.found: BIT 0,A                         ; FLAG_ON
         JR Z,.off
         LD A,'x'
         LD (LINE+X_BOX+1),A
         LD A,(HL)                       ; REC_KEY
         LD (LINE+X_KEY),A
-.off:   INC HL
-        INC HL
-        LD A,(HL)                       ; REC_LEN
-        LD (RowLen),A
-        INC HL
-        LD (RowName),HL
-        CALL CaptionLen                 ; B — подпись
-        LD C,B
+.off:   POP HL
+        PUSH HL
+        CALL CapAt
+        LD C,(HL)                       ; подпись
         LD B,0
-        LD HL,(RowName)
+        INC HL
         LD DE,LINE+X_CAP
         LD A,CAP_W
         CALL FitText
-        LD HL,(RowName)
-        LD A,(RowLen)
-        CALL ExtOf                      ; HL — расширение, A — его длина
+        POP HL
+        INC HL
+        INC HL
+        INC HL
+        LD A,(HL)                       ; REC_LEN
+        INC HL
+        CALL LastComp                   ; имя файла пути
+; Расширение имени HL длины A (не длиннее трёх) — в LINE до X_EXT.
+ExtRight:
+        CALL ExtOf
         RET NC
         OR A
         RET Z
+        CP 4
+        RET NC
         LD C,A
         LD B,0
         LD DE,LINE+X_EXT+1
         EX DE,HL
-        SBC HL,BC                       ; CF=0 после OR
+        OR A
+        SBC HL,BC
         EX DE,HL
         LDIR
         RET
@@ -549,6 +679,32 @@ FitText:
 .all:   LD A,B
         OR C
         RET Z
+        LDIR
+        RET
+
+; (HL), BC знаков — в (DE), не больше A (4..255): длиннее — «...» и
+; последние A-3 (путь виден концом, как в FIND). DE — за последним знаком.
+; Меняет A, BC, HL.
+FitEnd: PUSH HL
+        LD L,A
+        LD H,0
+        OR A
+        SBC HL,BC                       ; CF=1 — не помещается
+        POP HL
+        JR NC,FitText.all
+        ADD HL,BC                       ; за текстом
+        SUB 3
+        LD C,A
+        LD B,0
+        OR A
+        SBC HL,BC
+        LD A,'.'
+        LD (DE),A
+        INC DE
+        LD (DE),A
+        INC DE
+        LD (DE),A
+        INC DE
         LDIR
         RET
 
@@ -739,12 +895,15 @@ CopyZ:  LD A,(HL)
 
 ; --- тексты -----------------------------------------------------------------
 
-FootKeys:       DB #0E,#09,"Space on/off  A-Z,0-9 key  F5/F6 move  F2 save  Esc exit",0
-        ASSERT $-FootKeys-3 <= TEXT_W
+FootKeys:       DB #0E,#09,"Space on/off  Ins add  F4 name  F5/F6 move  F2 save  Esc",0
+FootKeysLen     EQU $-FootKeys-3
+        ASSERT FootKeysLen <= TEXT_W
+        ASSERT FootKeysLen%2 == 0
 TxtTitle:       DB "*F2 MENU"
 TitleBar:       DS 8,#F7
 TxtItems:       DB "Menu items: ",0
 TxtOf:          DB " of ",'0'+MENU_MAX/10,'0'+MENU_MAX%10,0
+TxtNotFound:    DB " - file not found",0
 TxtEmpty:       DB "No .spg or .$C files in /WC/MENU",0
 MsgAsk:         DB "Save changed menu?",0
 MsgFull:        DB "Menu can hold 20 items at most",0

@@ -1,9 +1,12 @@
 ; store.inc — список файлов /WC/MENU, разбор и сборка wc.mnu, запись.
 ;
 ; Формат wc.mnu (его читает меню F2, f2menu.inc): пункт — строка «K: подпись»
-; и строка пути «menu\имя.spg», пункты через пустую строку, CR. Редактор
-; пишет подпись — имя файла без расширения (не длиннее CAPTION_MAX), путь —
-; menu\ и имя как в каталоге; порядок пунктов — порядок строк в окне.
+; и строка пути, пункты через пустую строку, CR. Путь F2 ищет от каталога
+; WC: «menu\имя.spg» — файл /WC/MENU, «..\GAMES\X.spg» — файл в другом
+; месте загрузочного тома. С 2026-12-08 редактор держит все пункты wc.mnu:
+; путь пишет как прочитал, подпись — как в wc.mnu (до CAPTION_MAX знаков;
+; дальше F2 и так не показывает); новым пунктам подпись — имя файла без
+; расширения. Порядок пунктов — порядок строк в окне.
 
 ; Вызов WC (номер в A) и снова страница данных в #C000: окна и файловые
 ; вызовы WC её перекладывают. Флаги и регистры выхода — как вернул WC.
@@ -30,13 +33,15 @@ EnterWc:
 
 ; Прочитать wc.mnu и /WC/MENU, сопоставить, упорядочить, раздать клавиши,
 ; запомнить меню без правок (Rebase). Сообщение о нештатном — в MsgPtr;
-; запись запрещена (CanSave=0), если что-то из этого не прочитано: иначе F2
-; мог бы потерять пункты. Отказ чтения посреди /WC/MENU API 58 отдаёт как
-; конец каталога (признак ABT плагину не виден) — пункт wc.mnu без файла в
-; списке MatchPath ищет по имени и, если файл есть, добавляет в список.
+; запись запрещена (CanSave=0), если wc.mnu или каталог /WC/MENU не
+; прочитаны: иначе F2 мог бы потерять пункты. Отказ чтения посреди /WC/MENU
+; API 58 отдаёт как конец каталога (признак ABT плагину не виден) — пункт
+; wc.mnu, которого в списке нет, MatchPath всё равно держит со своим путём.
 Load:
         LD HL,ITEMS
         LD (FreePtr),HL
+        LD HL,#FFFE
+        LD (IdxBase),HL
         LD HL,0
         LD (IdxLow),HL                  ; #10000: индекс пуст
         LD A,1
@@ -113,7 +118,7 @@ Load:
         JR .after
 .menu:  LD A,API_GDIR
         CALL Wc
-.next:  LD DE,ENTBUF
+.next:  LD DE,ENTBUF+4                  ; перед именем — место под «menu\»
         LD A,%00000001                  ; только файлы, без размера и дат
         EX AF,AF'
         LD A,API_NXTETY2
@@ -173,11 +178,12 @@ SetMsg: PUSH AF
 .keep:  POP AF
         RET
 
-; Запись API 58 в ENTBUF ([признак][имя][0]) — в список, если это .spg или
-; .$C с именем не длиннее NAME_MAX. CF=1 — места в странице данных больше
-; нет; CF=0 — взят или не наш.
+; Запись API 58 (ENTBUF+4: [признак][имя][0]) — в список, если это .spg или
+; .$C с именем не длиннее NAME_MAX: путь «menu\имя» собирается на месте —
+; «menu\» ложится в ENTBUF..+4 поверх признака. CF=1 — места в странице
+; данных больше нет; CF=0 — взят или не наш.
 AddItem:
-        LD HL,ENTBUF+1
+        LD HL,ENTBUF+5
         LD B,0
 .len:   LD A,(HL)
         OR A
@@ -193,16 +199,26 @@ AddItem:
         CP NAME_MAX+1
         JR NC,.skip                     ; путь menu\имя длиннее 255: F2 не запустит
         LD (NameLen),A
-        LD HL,ENTBUF+1
+        LD HL,ENTBUF+5
         CALL ExtOf                      ; A — длина расширения, HL — оно
         RET NC
         CALL IsRunnable
         JR NZ,.skip                     ; не .spg и не .$C
+        LD HL,TxtMenuPath
+        LD DE,ENTBUF
+        LD BC,5
+        LDIR
+        LD HL,ENTBUF
         LD A,(NameLen)
-        ADD A,REC_NAME                  ; без переноса: имя — до NAME_MAX
-        LD C,A
-        LD B,0
-        LD HL,(FreePtr)
+        ADD A,5
+        JP PathRec                      ; CF=1 — места нет
+.skip:  OR A                            ; CF=0: перенос от CP в IsRunnable и
+        RET                             ; NAME_MAX — не «памяти нет»
+        ASSERT NAME_MAX+5 <= 255
+
+; Новая запись BC байт: за FreePtr, её слово — в индекс под IdxLow, Count+1.
+; CF=1 — места нет (ничего не меняется); иначе HL — запись. Меняет BC, DE.
+NewRec: LD HL,(FreePtr)
         ADD HL,BC                       ; конец записи
         RET C                           ; за #FFFF: CF=1
         EX DE,HL
@@ -212,40 +228,128 @@ AddItem:
         OR A
         SBC HL,DE
         RET C                           ; запись налезла бы на индекс: CF=1
-        LD HL,(FreePtr)
+        ADD HL,DE
+        LD (IdxLow),HL
+        LD BC,(FreePtr)
+        LD (HL),C
+        INC HL
+        LD (HL),B
+        LD (FreePtr),DE
+        LD HL,(Count)
+        INC HL
+        LD (Count),HL
+        LD H,B
+        LD L,C
+        OR A
+        RET
+
+; Запись пункта с путём HL длины A (0..255) — не в меню, без клавиши, места
+; в wc.mnu нет, подпись — имя файла (DefCap). CF=1 — места нет; иначе HL —
+; запись. Меняет A, BC, DE.
+PathRec:
+        PUSH HL
+        PUSH AF
+        LD C,A
+        LD B,0
+        LD HL,REC_PATH+REC_CAPS
+        ADD HL,BC
+        LD B,H
+        LD C,L
+        CALL NewRec
+        POP BC                          ; B — длина пути
+        POP DE                          ; DE — путь
+        RET C
+        PUSH HL
         LD (HL),0                       ; REC_FLAGS
         INC HL
         LD (HL),0                       ; REC_KEY
         INC HL
         LD (HL),#FF                     ; REC_RANK
         INC HL
-        LD A,(NameLen)
-        LD (HL),A                       ; REC_LEN
+        LD (HL),B                       ; REC_LEN
         INC HL
+        LD A,B
+        OR A
+        JR Z,.cap
+        LD C,B
+        LD B,0
         EX DE,HL
-        LD HL,ENTBUF+1
-        LD C,A
         LDIR
-        LD HL,(FreePtr)
-        LD (FreePtr),DE
-        EX DE,HL                        ; DE — запись
-        LD HL,(IdxLow)
-        DEC HL
-        LD (HL),D
-        DEC HL
-        LD (HL),E
-        LD (IdxLow),HL
-        LD HL,(Count)
+.cap:   POP HL
+; Подпись записи HL — имя файла её пути без расширения, не длиннее
+; CAPTION_MAX. HL цел; CF=0. Меняет A, BC, DE.
+DefCap: PUSH HL
         INC HL
-        LD (Count),HL
-.skip:  OR A                            ; CF=0: перенос от CP в IsRunnable и
-        RET                             ; NAME_MAX — не «памяти нет»
-        ASSERT NAME_MAX+REC_NAME <= 255
+        INC HL
+        INC HL
+        LD A,(HL)                       ; REC_LEN
+        INC HL
+        PUSH HL
+        LD C,A
+        LD B,0
+        ADD HL,BC
+        EX DE,HL                        ; DE — длина подписи
+        POP HL
+        CALL LastComp                   ; HL — имя файла, A — его длина
+        PUSH DE
+        PUSH HL
+        CALL CaptionLen                 ; B — без расширения
+        POP HL
+        POP DE
+        LD A,B
+        CP CAPTION_MAX+1
+        JR C,.fit
+        LD A,CAPTION_MAX
+.fit:   LD (DE),A
+        INC DE
+        OR A
+        JR Z,.done
+        LD C,A
+        LD B,0
+        LDIR
+.done:  POP HL
+        OR A
+        RET
 
-; Расширение имени HL длины A (1..255): за последней точкой. CF=1 — есть:
+; Последний компонент пути HL длины A (за последним «\»): HL — его начало,
+; A — длина. Меняет BC.
+LastComp:
+        LD C,A
+        LD B,0
+        ADD HL,BC                       ; за путём
+        LD B,A
+        INC B
+        LD C,0                          ; знаков компонента
+.back:  DEC B
+        JR Z,.done
+        DEC HL
+        LD A,(HL)
+        CP '\\'
+        JR Z,.slash
+        INC C
+        JR .back
+.slash: INC HL
+.done:  LD A,C
+        RET
+
+; Подпись записи HL: HL — её байт длины (за путём). Меняет A.
+CapAt:  INC HL
+        INC HL
+        INC HL
+        LD A,(HL)                       ; REC_LEN
+        INC HL
+        ADD A,L
+        LD L,A
+        RET NC
+        INC H
+        RET
+
+; Расширение имени HL длины A (0..255): за последней точкой. CF=1 — есть:
 ; HL — его начало, A — длина (0, если точка последняя); CF=0 — точки нет.
 ; Меняет BC, DE.
-ExtOf:  LD C,A
+ExtOf:  OR A
+        RET Z                           ; пустое: CF=0
+        LD C,A
         LD B,0
         LD D,A                          ; длина
         ADD HL,BC
@@ -317,11 +421,7 @@ NormKey:
         RET
 
 ; Адрес записи номер HL (в порядке окна) — в HL. Меняет DE.
-ItemAt: ADD HL,HL
-        EX DE,HL
-        LD HL,#FFFE
-        OR A
-        SBC HL,DE                       ; слово индекса
+ItemAt: CALL IdxAddr                    ; слово индекса
 ItemWord:
         LD A,(HL)
         INC HL
@@ -333,16 +433,16 @@ ItemWord:
 IdxAddr:
         ADD HL,HL
         EX DE,HL
-        LD HL,#FFFE
+        LD HL,(IdxBase)
         OR A
         SBC HL,DE
         RET
 
 ; --- пункты прочитанного wc.mnu ---------------------------------------------
 
-; Пункты wc.mnu (LOBU) — по порядку: путь «menu\имя» (без регистра) с файлом
-; в списке — этот файл в меню, место — следующее, клавиша — из wc.mnu, если
-; годится и свободна. Разбор — как у F2 (PARSMNU): конец строки — CR, LF
+; Пункты wc.mnu (LOBU) — по порядку, каждый — в меню, место — следующее,
+; клавиша — из wc.mnu, если годится и свободна, подпись — из wc.mnu (за «K:»
+; без одного пробела). Разбор — как у F2 (PARSMNU): конец строки — CR, LF
 ; или CR LF; строка без «:» вторым знаком и управляющий знак в подписи
 ; кончают разбор. Пунктов — не больше MENU_MAX.
 MatchMnu:
@@ -359,23 +459,48 @@ MatchMnu:
         LD A,(HL)
         CP ':'
         RET NZ
+        INC HL
+        LD A,(HL)
+        CP ' '
+        JR NZ,.cap0
+        INC HL
+.cap0:  LD (CapPtr),HL
 .cap:   LD A,(HL)                       ; подпись — до конца строки
         OR A
         RET Z
-        INC HL
         CP 13
-        JR Z,.cr
+        JR Z,.capend
         CP 10
         JR Z,.capend
         CP #20
-        JR NC,.cap
-        RET                             ; F2 на таком знаке кончает разбор
-.cr:    LD A,(HL)                       ; CR LF: LF — тот же конец строки
-        CP 10
-        JR NZ,.capend
+        RET C                           ; F2 на таком знаке кончает разбор
         INC HL
+        JR .cap
 .capend:
-        LD (PathAt),HL
+        PUSH HL
+        LD DE,(CapPtr)
+        OR A
+        SBC HL,DE                       ; знаков подписи
+        LD A,H
+        OR A
+        JR NZ,.capmax
+        LD A,L
+        CP CAPTION_MAX+1
+        JR C,.caplen
+.capmax:
+        LD A,CAPTION_MAX                ; дальше F2 не показывает
+.caplen:
+        LD (CapLen),A
+        POP HL
+        LD A,(HL)
+        INC HL
+        CP 13
+        JR NZ,.path0
+        LD A,(HL)                       ; CR LF: LF — тот же конец строки
+        CP 10
+        JR NZ,.path0
+        INC HL
+.path0: LD (PathAt),HL
         LD B,0
 .path:  LD A,(HL)
         OR A
@@ -406,53 +531,39 @@ MatchMnu:
         INC HL
         JR .line
 
-; Путь (PathAt) длины A: «menu\имя» — отметить файл.
+; Пункт wc.mnu с путём (PathAt) длины A — в меню. Запись с тем же путём
+; (без регистра) ещё не в меню — она (файл /WC/MENU из списка); иначе —
+; новая запись с этим путём как он есть: другой каталог, подкаталог
+; /WC/MENU, короткое имя 8.3, тот же путь второй раз, файл, которого в
+; списке нет (отказ чтения посреди /WC/MENU API 58 отдаёт как конец). Её
+; файл ищется от каталога WC, как его ищет F2: нет — пункт красный и
+; остаётся (FLAG_MISS); отказ поиска — пункт как есть: при записи он не
+; теряется ни в каком случае.
 MatchPath:
-        SUB 5
-        RET C
-        RET Z
         LD (NameLen),A
-        LD HL,(PathAt)
-        LD DE,TxtMenuDir
-        LD B,5
-.dir:   LD A,(HL)
-        CALL Upper
-        EX DE,HL
-        CP (HL)
-        EX DE,HL
-        RET NZ
-        INC HL
-        INC DE
-        DJNZ .dir
-        LD (PathAt),HL                  ; имя
-        LD A,(NameLen)
-        LD B,A
-.slash: LD A,(HL)                       ; в имени нет «\» — файл в самой папке
-        CP '\\'
-        RET Z
-        INC HL
-        DJNZ .slash
         LD A,(OnCount)
         CP MENU_MAX
         RET NC
-        LD HL,0
-.find:  LD DE,(Count)
-        OR A
-        SBC HL,DE
-        JR NC,.absent                   ; в списке файла нет
-        ADD HL,DE
-        PUSH HL
-        CALL ItemAt
-        CALL SameName
-        JR Z,.hit
+        CALL FindPath
+        JR NC,.new
+        BIT 0,(HL)
+        JR Z,.take
+.new:   LD HL,(PathAt)
+        LD A,(NameLen)
+        CALL PathRec
+        JR NC,.made
+        LD HL,MsgTooMany                ; места нет
+        JP Refuse
+.made:  PUSH HL
+        LD HL,(PathAt)
+        LD A,(NameLen)
+        CALL Exists
         POP HL
-        INC HL
-        JR .find
-.hit:   POP DE
-        LD A,(HL)                       ; уже в меню (путь дважды) — нет
-        OR A
-        RET NZ
-        LD (HL),1                       ; REC_FLAGS
+        JR NZ,.take                     ; есть
+        JR C,.take                      ; поиск отказал: как есть
+        SET 1,(HL)                      ; FLAG_MISS
+.take:  SET 0,(HL)                      ; FLAG_ON
+        PUSH HL
         INC HL
         LD A,(CurKey)
         CALL NormKey
@@ -469,60 +580,64 @@ MatchPath:
         LD (HL),A                       ; REC_RANK
         INC A
         LD (OnCount),A
-        RET
-; Файла нет в списке: нет в /WC/MENU — пункт выпадет при F2, — или каталог
-; дочитан не весь (отказ чтения API 58 отдаёт как конец), или имя в wc.mnu —
-; другое имя того же файла (короткое 8.3: поиск ядра его знает, список —
-; нет). Пока запись разрешена, .spg/.$C ищется по имени в /WC/MENU (поток —
-; там, после перечисления): найден — пункт в список под этим именем и в меню
-; (F2 его запустит, пропасть при записи он не должен); не найден — выпадет;
-; каталог не прочитался — запись запрещена.
-.absent:
-        LD A,(CanSave)
+        POP HL
+        CALL CapAt
+        LD A,(CapLen)
+        LD (HL),A
         OR A
         RET Z
-        LD A,(NameLen)
-        LD HL,(PathAt)
-        CALL ExtOf
-        RET NC
-        CALL IsRunnable
-        RET NZ                          ; такие файлы не в меню и без отказа
-        LD HL,(PathAt)
-        LD DE,ENTBUF+1
-        LD A,(NameLen)
+        INC HL
+        EX DE,HL
+        LD HL,(CapPtr)
         LD C,A
         LD B,0
         LDIR
-        XOR A
+        RET
+
+; Есть ли файл с путём HL длины A от каталога WC (так его ищет F2)? NZ —
+; есть; Z, CF=0 — нет; Z, CF=1 — поиск отказал (или нет каталога WC).
+Exists: LD DE,ENTBUF+1
+        LD C,A
+        LD B,0
+        OR A
+        JR Z,.query
+        LDIR
+.query: XOR A
         LD (DE),A
-        LD (ENTBUF),A                   ; [#00 — файл][имя][0]: и запрос
-        LD HL,ENTBUF                    ; API 59, и запись для AddItem
+        LD (ENTBUF),A                   ; [#00 — файл][путь][0]
+        CALL EnterWc
+        SCF
+        JR NZ,.fail
+        LD HL,ENTBUF
         LD A,API_FENTRY
-        CALL Wc
-        JR NZ,.found
-        RET NC                          ; Z, CF=0 — файла нет
-        LD HL,MsgDirUnread              ; Z, CF=1 — каталог не прочитался
-        JP Refuse
-.found: LD HL,(Count)
-        PUSH HL
-        CALL AddItem
-        POP DE
-        LD HL,MsgTooMany
-        JP C,Refuse                     ; места нет
-        LD HL,(Count)
+        JP Wc
+.fail:  XOR A                           ; Z, CF=1
+        SCF
+        RET
+
+; Запись с путём (PathAt) длины NameLen (без регистра, как сравнивает ядро).
+; CF=1 — первая такая: HL — запись, DE — её номер; CF=0 — нет.
+FindPath:
+        LD HL,0
+.next:  LD DE,(Count)
         OR A
         SBC HL,DE
-        RET Z                           ; не взят (не бывает: имя проверено)
-        PUSH DE                         ; на место номера в списке для .hit
-        EX DE,HL
-        CALL ItemAt                     ; HL — новая запись
-        JP .hit
-TxtMenuDir:
-        DB "MENU\\"
+        RET NC
+        ADD HL,DE
+        PUSH HL
+        CALL ItemAt
+        CALL SamePath
+        JR Z,.hit
+        POP HL
+        INC HL
+        JR .next
+.hit:   POP DE
+        SCF
+        RET
 
-; Имя записи HL — то же, что (PathAt) длины NameLen (без регистра, как
-; сравнивает ядро)? Z — да. HL цел.
-SameName:
+; Путь записи HL — тот же, что (PathAt) длины NameLen (без регистра)? Z —
+; да. HL цел.
+SamePath:
         PUSH HL
         INC HL
         INC HL
@@ -530,6 +645,8 @@ SameName:
         LD A,(NameLen)
         CP (HL)
         JR NZ,.out
+        OR A
+        JR Z,.out
         LD B,A
         INC HL
         LD DE,(PathAt)
@@ -584,8 +701,7 @@ KeyOwner:
         DEC HL
         PUSH HL
         CALL ItemAt
-        LD A,(HL)                       ; REC_FLAGS
-        OR A
+        BIT 0,(HL)                      ; FLAG_ON
         JR Z,.skip
         INC HL
         LD A,(HL)                       ; REC_KEY
@@ -705,8 +821,7 @@ AutoKeys:
         ADD HL,DE
         PUSH HL
         CALL ItemAt
-        LD A,(HL)
-        OR A
+        BIT 0,(HL)                      ; FLAG_ON
         JR Z,.skip
         INC HL
         LD A,(HL)
@@ -721,19 +836,10 @@ AutoKeys:
 ; первая свободная из A..Z, 0..9. HL цел.
 GiveKey:
         PUSH HL
+        CALL CapAt
+        LD B,(HL)                       ; знаков подписи (до CAPTION_MAX)
         INC HL
-        INC HL
-        INC HL
-        LD A,(HL)                       ; REC_LEN
-        INC HL
-        PUSH HL
-        CALL CaptionLen                 ; B — знаков подписи
-        POP HL
         LD A,B
-        CP CAPTION_MAX+1                ; буквы — из той части, что видна в F2
-        JR C,.seen
-        LD B,CAPTION_MAX
-.seen:  LD A,B
         OR A
         JR Z,.any
 .letter:
@@ -787,8 +893,9 @@ CaptionLen:
 
 ; --- текст wc.mnu ------------------------------------------------------------
 
-; NEWTXT — wc.mnu для меню в порядке окна. Длиннее TXTMAX — NewOver=1 (текст
-; оборван). Пустое меню — один CR: пустых файлов не пишем.
+; NEWTXT — wc.mnu для меню в порядке окна: «K: подпись», путь как в записи.
+; Длиннее TXTMAX — NewOver=1 (текст оборван). Пустое меню — один CR: пустых
+; файлов не пишем.
 Generate:
         LD DE,NEWTXT
         LD BC,TXTMAX
@@ -810,8 +917,7 @@ Generate:
         PUSH DE
         CALL ItemAt
         POP DE
-        LD A,(HL)
-        OR A
+        BIT 0,(HL)                      ; FLAG_ON
         JR Z,.next
         PUSH HL
         LD HL,NEWTXT
@@ -820,6 +926,7 @@ Generate:
         POP HL
         LD A,13
         CALL NZ,Emit                    ; пустая строка между пунктами
+        PUSH HL
         INC HL
         LD A,(HL)                       ; клавиша
         CALL Emit
@@ -827,34 +934,21 @@ Generate:
         CALL Emit
         LD A,' '
         CALL Emit
-        INC HL
-        INC HL
-        LD A,(HL)                       ; длина имени
-        INC HL                          ; HL — имя
-        PUSH AF
+        POP HL
         PUSH HL
-        PUSH DE
-        PUSH BC
-        CALL CaptionLen                 ; B — знаков подписи
-        LD A,B
-        POP BC
-        POP DE
-        POP HL
-        CP CAPTION_MAX+1
-        JR C,.short
-        LD A,CAPTION_MAX
-.short: PUSH HL
-        CALL EmitN
-        POP HL
+        CALL CapAt
+        LD A,(HL)
+        INC HL
+        CALL EmitN                      ; подпись
         LD A,13
         CALL Emit
-        PUSH HL
-        LD HL,TxtMenuPath
-        LD A,5
-        CALL EmitN
         POP HL
-        POP AF
-        CALL EmitN                      ; имя целиком
+        INC HL
+        INC HL
+        INC HL
+        LD A,(HL)                       ; длина пути
+        INC HL
+        CALL EmitN                      ; путь как есть
         LD A,13
         CALL Emit
         JR .next
@@ -920,6 +1014,8 @@ Compare:
         INC HL
         INC DE
         DJNZ .cmp
+        LD A,(CapDirty)                 ; подпись правили (F4) — тоже правка
+        LD (Modified),A
         RET
 .differ:
         LD A,1
@@ -931,6 +1027,7 @@ Rebase: LD DE,BASESNAP
         CALL Snap
         XOR A
         LD (Modified),A
+        LD (CapDirty),A
         RET
 
 ; Снимок меню в (DE): байт длины, затем по три байта на пункт — адрес записи
@@ -950,8 +1047,7 @@ Snap:   PUSH DE
         PUSH DE
         CALL ItemAt                     ; меняет DE
         POP DE
-        LD A,(HL)                       ; REC_FLAGS
-        OR A
+        BIT 0,(HL)                      ; FLAG_ON
         JR Z,.skip
         LD A,L
         LD (DE),A
@@ -989,11 +1085,6 @@ Save:   LD A,(CanSave)
         JP NZ,.say
         LD HL,(NewLen)
         LD (NewSize),HL
-        LD B,H
-        LD C,L
-        LD HL,NEWTXT
-        LD DE,LOBU                      ; пишется из страницы кода
-        LDIR
         CALL EnterWc
         JP NZ,.failed
         LD HL,QNew

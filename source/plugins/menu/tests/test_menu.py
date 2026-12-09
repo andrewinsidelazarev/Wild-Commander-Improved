@@ -88,6 +88,7 @@ class Node:
         self.is_dir = is_dir
         self.data = bytearray(data)
         self.children = []
+        self.parent = None                      # у корня «..» нет
         self.cluster = fs.new_cluster()
 
     def named(self, name):
@@ -134,8 +135,38 @@ class FS:
 
     def add(self, parent, name, is_dir=False, data=b''):
         n = Node(self, name, is_dir, data)
+        n.parent = parent
         parent.children.append(n)
         return n
+
+    def put(self, path, data=b''):
+        """Файл (или каталог, путь кончается «\\») от корня, каталоги по пути —
+        сами: put('GAMES\\\\VDAC4\\\\_Q2.spg')."""
+        node = self.root
+        parts = path.split('\\')
+        for i, part in enumerate(parts):
+            if not part:
+                break
+            last = i == len(parts) - 1
+            child = node.get(part)
+            if child is None:
+                child = self.add(node, part, not last, data=data if last else b'')
+            node = child
+        return node
+
+    def exists(self, path):
+        """Файл по пути от каталога WC — как его ищет поиск ядра (FENTRY)."""
+        node = self.wc
+        parts = path.split(b'\\')
+        for i, part in enumerate(parts):
+            want_dir = i < len(parts) - 1
+            if node is None:
+                return False
+            if part == b'..':
+                node = node.parent if want_dir else None
+            else:
+                node = node.find(part, want_dir)
+        return node is not None
 
     def mnu(self):
         n = self.wc.get('wc.mnu')
@@ -147,18 +178,33 @@ class FS:
 
 # --- модель WC ----------------------------------------------------------------
 
+def markup(m, at):
+    """Строка с разметкой WC (#0E — по центру, #09 — цвета местами) — текст."""
+    if not at:
+        return None
+    raw = bytes(m[at:at + 300])
+    raw = raw[:raw.index(0)]
+    return raw.replace(b'\x0e', b'').replace(b'\x09', b'')
+
+
 class Window:
-    def __init__(self, ix, desc):
+    def __init__(self, ix, desc, title=None, foot=None):
         self.ix = ix
         self.desc = bytes(desc)
         self.w, self.h = desc[4], desc[5]
         self.text = [bytearray(b' ' * self.w) for _ in range(self.h)]
         self.color = [bytearray(self.w) for _ in range(self.h)]
+        self.title, self.foot = title, foot      # заголовок и подсказка рамки
+        for y, t in ((0, title), (self.h - 1, foot)):
+            if t:
+                x = (self.w - len(t)) // 2
+                self.text[y][x:x + len(t)] = t
 
     def copy(self):
         w = Window(self.ix, self.desc)
         w.text = [bytearray(r) for r in self.text]
         w.color = [bytearray(r) for r in self.color]
+        w.title, w.foot = self.title, self.foot
         return w
 
     def row(self, y):
@@ -166,8 +212,9 @@ class Window:
 
 
 class WC:
-    KEYMAP = {16: 'SPACE', 17: 'UP', 18: 'DOWN', 22: 'ENTER', 23: 'ESC', 25: 'PGUP',
-              26: 'PGDN', 27: 'HOME', 28: 'END', 30: 'F2', 33: 'F5', 34: 'F6'}
+    KEYMAP = {16: 'SPACE', 17: 'UP', 18: 'DOWN', 22: 'ENTER', 23: 'ESC', 24: 'BACKSPACE',
+              25: 'PGUP', 26: 'PGDN', 27: 'HOME', 28: 'END', 30: 'F2', 32: 'F4', 33: 'F5',
+              34: 'F6', 85: 'INS'}
 
     def __init__(self, fs, keys, hei=25, no_device=False, fentry_error=(),
                  rename_ff=False, rename_fail=False, enum_stop=None, short_chain=None,
@@ -206,6 +253,7 @@ class WC:
         self.yn_calls = []
         self.reads = []                         # (имя файла, секторов)
         self.calls = []
+        self.typed = []                         # (A' API 42, знак) взятых знаков
         self.priat_refused = 0                  # PRIAT не при текстовой странице
 
     # окно #C000
@@ -250,13 +298,34 @@ class WC:
         return m[at], bytes(m[at + 1:at + 1 + end])
 
     def lookup(self, kind, path):
+        """Путь от активного каталога, как L6011_217 ядра: промежуточные —
+        каталоги; последний — kind, если часть одна, иначе признак 0 (только
+        файлы: «a\\b» каталогом не найти); «..» — каталог выше (у корня его
+        нет)."""
         node = self.active
         parts = path.split(b'\\')
         for i, part in enumerate(parts):
             last = i == len(parts) - 1
-            want_dir = kind == 0x10 if last else True
-            node = node.find(part, want_dir) if node else None
+            if last:
+                want_dir = kind == 0x10 and len(parts) == 1
+            else:
+                want_dir = True
+            if node is None:
+                return None
+            if part == b'..':
+                node = node.parent if want_dir else None
+            else:
+                node = node.find(part, want_dir)
         return node
+
+    def listing(self, mask):
+        """Записи API 58 активного каталога: (признак, имя). Маска 1 — только
+        файлы; 0 — всё, в подкаталоге первыми «.» и «..»."""
+        kids = self.active.children
+        if mask == 1:
+            return [(0x20, n.name) for n in kids if not n.is_dir]
+        dots = [] if self.active is self.fs.root else [(0x10, b'.'), (0x10, b'..')]
+        return dots + [(0x10 if n.is_dir else 0x20, n.name) for n in kids]
 
     def handle(self, cpu):
         m = cpu.memory
@@ -284,11 +353,19 @@ class WC:
         if api in self.KEYMAP:
             self.flags(cpu, zero=not self.key(self.KEYMAP[api]))
             return self.ret(cpu)
+        if api == 41:                           # Ctrl: «CTRLSHIFT» — оба нажаты
+            self.flags(cpu, zero=not (self.armed and self.keys
+                                      and self.keys[0] == 'CTRLSHIFT'))
+            return self.ret(cpu)
+        if api == 40:                           # Shift — после Ctrl, берёт клавишу
+            self.flags(cpu, zero=not self.key('CTRLSHIFT'))
+            return self.ret(cpu)
         if api == 42:
-            assert alt_a == 1, 'KBSCN: нужен сырой стол'
+            assert alt_a in (0, 1), 'KBSCN: A\'=%02X' % alt_a
             if self.armed and self.keys and isinstance(self.keys[0], int):
                 self.snapshot(self.keys[0])
                 cpu.a = self.keys.pop(0)
+                self.typed.append((alt_a, cpu.a))
                 self.armed = False
                 self.flags(cpu)
             else:
@@ -301,9 +378,20 @@ class WC:
             ix = cpu.ix
             desc = m[ix:ix + 22]
             assert ix not in self.windows, 'окно открыто дважды'
-            win = Window(ix, desc)
+            win = Window(ix, desc, markup(m, desc[12] | desc[13] << 8),
+                         markup(m, desc[14] | desc[15] << 8))
             self.windows[ix] = win
             self.history.append(win)
+        elif api == 11:
+            win = self.windows[cpu.ix]
+            raw = bytes(m[cpu.hl:cpu.hl + 300])
+            raw = raw[:raw.index(0)]
+            text = markup(m, cpu.hl)
+            y = cpu.d
+            x = (win.w - len(text)) // 2 if raw.startswith(b'\x0e') else cpu.e
+            assert y == win.h - 1, 'TXTPR — только подсказка нижней рамки'
+            win.text[y][x:x + len(text)] = text
+            win.foot = text
         elif api == 2:
             assert cpu.ix in self.windows, 'закрывается не открытое окно'
             del self.windows[cpu.ix]
@@ -389,15 +477,15 @@ class WC:
             self.enum = 0
         elif api == 58:
             assert self.enum is not None, 'NXTETY2 без GDIR после файлового вызова'
-            assert alt_a == 1, 'NXTETY2: маска %02X' % alt_a
-            files = [n for n in self.active.children if not n.is_dir]
-            if self.enum >= len(files) or self.enum == self.enum_stop:
+            assert alt_a in (0, 1), 'NXTETY2: маска %02X' % alt_a
+            entries = self.listing(alt_a)
+            if self.enum >= len(entries) or self.enum == self.enum_stop:
                 self.flags(cpu, zero=True)
                 self.map(cpu, TXT)
                 return self.ret(cpu)
-            n = files[self.enum]
+            attr, name = entries[self.enum]
             self.enum += 1
-            out = bytes([0x20]) + n.name + b'\0'
+            out = bytes([attr]) + name + b'\0'
             assert 0x8000 <= cpu.de and cpu.de + len(out) <= 0xB000
             m[cpu.de:cpu.de + len(out)] = out
             self.flags(cpu)
@@ -569,6 +657,14 @@ def caption(name):
     return name[:i] if i >= 0 else name
 
 
+def last_comp(path):
+    return path.rsplit(b'\\', 1)[-1]
+
+
+def upper(b):
+    return bytes(c - 0x20 if 0x61 <= c <= 0x7A else c for c in b)
+
+
 def norm_key(c):
     if 0x61 <= c <= 0x7A:
         c -= 0x20
@@ -576,9 +672,10 @@ def norm_key(c):
 
 
 def ref_parse(text):
-    """Пункты wc.mnu (клавиша, путь) — как разбирает редактор (MatchMnu):
-    конец строки — CR, LF или CR LF; строка без «:» вторым знаком и
-    управляющий знак в подписи кончают разбор; путь длиннее 255 — пропуск."""
+    """Пункты wc.mnu (клавиша, подпись, путь) — как разбирает редактор
+    (MatchMnu): подпись — за «K:» без одного пробела; конец строки — CR, LF
+    или CR LF; строка без «:» вторым знаком и управляющий знак в подписи
+    кончают разбор; путь длиннее 255 — пропуск."""
     out, i, n = [], 0, len(text)
     eol = (10, 13)
     while True:
@@ -590,52 +687,62 @@ def ref_parse(text):
         i += 1
         if i >= n or text[i] != ord(':'):
             return out
+        i += 1
+        if i < n and text[i] == 0x20:
+            i += 1
+        c0 = i
         while True:                             # подпись
             if i >= n or text[i] == 0:
                 return out
-            c = text[i]
-            i += 1
-            if c == 13:
-                if i < n and text[i] == 10:
-                    i += 1
+            if text[i] in eol:
                 break
-            if c == 10:
-                break
-            if c < 0x20:
+            if text[i] < 0x20:
                 return out
+            i += 1
+        cap = text[c0:i]
+        i += 1
+        if text[i - 1] == 13 and i < n and text[i] == 10:
+            i += 1
         k = i
         while k < n and text[k] not in (0, 10, 13):
             k += 1
         if k - i <= 255:
-            out.append((key, text[i:k]))
+            out.append((key, cap, text[i:k]))
         if k >= n or text[k] == 0:
             return out
         i = k + 1
 
 
-def ref_open(mnu, files):
-    """Строки окна после открытия: [(в меню, клавиша, имя)]."""
-    names = [f.encode('cp866') for f in files if not f.endswith('\\')]
-    names = [nm for nm in names if is_runnable(nm)]
-    rows, used = [], set()
-    for key, path in ref_parse((mnu or b'')[:2047]):
-        if len(rows) >= 20 or len(path) <= 5 or low(path[:5]) != b'menu\\':
+def ref_open(mnu, files=None, fs=None, enum_stop=None, fentry_error=()):
+    """Записи окна после открытия: [в меню, клавиша, путь, подпись, файла нет]
+    в порядке окна. Файлы /WC/MENU — записи «menu\\имя» (подпись — имя без
+    расширения); пункт wc.mnu берёт первую запись с тем же путём (без
+    регистра), если она ещё не в меню, иначе — новая запись с путём как в
+    wc.mnu; её файла нет (поиск от каталога WC) — красная. Подпись — из
+    wc.mnu. Пунктов — не больше 20; дальше — файлы не из меню по пути."""
+    if fs is None:
+        fs = FS(mnu, files or ())
+    kids = [n.name for n in fs.menu.children if not n.is_dir] if fs.menu else []
+    if enum_stop is not None:
+        kids = kids[:enum_stop]
+    recs = [[False, 0, b'menu\\' + nm, caption(nm)[:CAPTION_MAX], False, 0xFF]
+            for nm in kids if is_runnable(nm) and len(nm) <= 250]
+    on = 0
+    for key, cap, path in ref_parse((mnu or b'')[:2047]):
+        if on >= 20:
             continue
-        name = path[5:]
-        if b'\\' in name:
-            continue
-        hit = next((nm for nm in names if fold(nm) == fold(name)), None)
-        if hit is None or any(r[2] == hit for r in rows):
-            continue
+        rec = next((r for r in recs if fold(r[2]) == fold(path)), None)
+        if rec is None or rec[0]:
+            rec = [False, 0, path, caption(last_comp(path))[:CAPTION_MAX], False, 0xFF]
+            recs.append(rec)
+            if low(path) not in fentry_error and not fs.exists(path):
+                rec[4] = True
         k = norm_key(key)
-        if k in used:
+        if k and any(r[0] and r[1] == k for r in recs):
             k = 0
-        if k:
-            used.add(k)
-        rows.append([True, k, hit])
-    rest = [nm for nm in names if not any(r[2] == nm for r in rows)]
-    rows += [[False, 0, nm] for nm in sorted(rest, key=lambda b: bytes(
-        c - 0x20 if 0x61 <= c <= 0x7A else c for c in b))]
+        rec[0], rec[1], rec[3], rec[5] = True, k, cap[:CAPTION_MAX], on
+        on += 1
+    rows = [r[:5] for r in sorted(recs, key=lambda r: (r[5], upper(r[2])))]
     for r in rows:
         if r[0] and not r[1]:
             give_key(rows, r)
@@ -643,10 +750,10 @@ def ref_open(mnu, files):
 
 
 def give_key(rows, r):
-    """Клавиша пункта: первая свободная латинская буква подписи (в пределах
-    CAPTION_MAX знаков, что видит F2), иначе первая свободная из A..Z, 0..9."""
+    """Клавиша пункта: первая свободная латинская буква подписи, иначе первая
+    свободная из A..Z, 0..9."""
     used = {x[1] for x in rows if x[0] and x[1]}
-    for c in caption(r[2])[:CAPTION_MAX]:
+    for c in r[3]:
         u = c - 0x20 if 0x61 <= c <= 0x7A else c
         if 0x41 <= u <= 0x5A and u not in used:
             r[1] = u
@@ -658,20 +765,46 @@ def give_key(rows, r):
 
 
 def ref_text(rows):
-    items = [b'%c: %s\rmenu\\%s\r' % (r[1], caption(r[2])[:CAPTION_MAX], r[2]) for r in rows if r[0]]
+    items = [b'%c: %s\r%s\r' % (r[1], r[3], r[2]) for r in rows if r[0]]
     return b'\r'.join(items) if items else b'\r'
 
 
-def ref_row(on, key, name):
+def ref_row(on, key, path, cap, miss=False):
     line = bytearray(b' ' * TEXT_W)
     line[2:5] = b'[x]' if on else b'[ ]'
     if on:
         line[7] = key
-    cap = caption(name)
     cap = cap if len(cap) <= 43 else cap[:40] + b'...'
     line[11:11 + len(cap)] = cap
-    ext = name[name.rfind(b'.') + 1:]
-    line[58 - len(ext):58] = ext
+    name = last_comp(path)
+    if b'.' in name:
+        ext = name[name.rfind(b'.') + 1:]
+        if 0 < len(ext) <= 3:
+            line[58 - len(ext):58] = ext
+    return bytes(line)
+
+
+def ref_path_row(path, miss=False):
+    """Строка пути: с колонки 2, длинный — «...» и конец; файла нет — уже и
+    « - file not found»."""
+    w = TEXT_W - 4 - (18 if miss else 0)
+    p = path if len(path) <= w else b'...' + path[-(w - 3):]
+    return (b'  ' + p + (b' - file not found' if miss else b'')).ljust(TEXT_W)
+
+
+def ref_pick_row(name, rank):
+    """Строка окна выбора: 0 — «..», 1 — каталог (справа «<DIR>»), 2 — файл
+    (имя без расширения, расширение справа)."""
+    line = bytearray(b' ' * TEXT_W)
+    fit = (lambda b: b if len(b) <= 49 else b[:46] + b'...')   # до «<DIR>» — пробел
+    if rank == 2:
+        stem, ext = fit(caption(name)), name[name.rfind(b'.') + 1:]
+        line[2:2 + len(stem)] = stem
+        line[58 - len(ext):58] = ext
+    else:
+        line[2:2 + len(fit(name))] = fit(name)
+        if rank == 1:
+            line[53:58] = b'<DIR>'
     return bytes(line)
 
 
@@ -708,12 +841,20 @@ class MenuEditor(unittest.TestCase):
         """Окно редактора перед i-й клавишей (i=-1 — перед последней)."""
         return wc.snaps[i][1][self.plugin.sym['Window']]
 
-    def assert_rows(self, win, rows, top=0):
-        n = win.h - 6
+    def assert_rows(self, win, rows, top=0, sel=0):
+        """Строки списка с top; курсор на sel; строка пути — его записи."""
+        n = win.h - 7
         for i in range(n):
             j = top + i
             exp = ref_row(*rows[j]) if j < len(rows) else b' ' * TEXT_W
             self.assertEqual(win.row(2 + i), exp, 'строка %d' % i)
+            if j < len(rows):
+                miss = rows[j][4]
+                want = (0xF2 if miss else 0xF0) if j == sel else (0x1A if miss else 0x1F)
+                self.assertEqual(win.color[2 + i][1], want, 'цвет строки %d' % i)
+        if rows:
+            self.assertEqual(win.row(win.h - 3), ref_path_row(rows[sel][2], rows[sel][4]))
+            self.assertEqual(win.color[win.h - 3][1], 0x1A if rows[sel][4] else 0x1F)
 
     def status(self, win):
         return win.row(win.h - 2), win.color[win.h - 2][1]
@@ -735,11 +876,16 @@ class MenuEditor(unittest.TestCase):
         self.assertEqual(a, 0)
         win = self.screen(wc, -1)
         rows = ref_open(STAND_MNU, STAND_FILES)
-        self.assertEqual([(r[0], r[1], r[2]) for r in rows],
-                         [(True, ord('W'), b'WDC v1.60.$C'), (True, ord('H'), b'Hrust v1.3.spg'),
-                          (True, ord('R'), b'RUD v2.42.spg'), (False, 0, b'NewGame.spg'),
-                          (False, 0, b'Test.$C')])
-        self.assertEqual((win.w, win.h), (WIN_W, len(rows) + 6))
+        self.assertEqual(rows,
+                         [[True, ord('W'), b'menu\\WDC v1.60.$C', b'WDC v1.60', False],
+                          [True, ord('H'), b'menu\\Hrust v1.3.spg', b'Hrust 1.3 (TR-DOS Only!)',
+                           False],
+                          [True, ord('R'), b'menu\\RUD v2.42.spg', b'RUD 2.42 (TR-DOS Only!)',
+                           False],
+                          [False, 0, b'menu\\NewGame.spg', b'NewGame', False],
+                          [False, 0, b'menu\\Test.$C', b'Test', False]])
+        self.assertEqual((win.w, win.h), (WIN_W, len(rows) + 7))
+        self.assertEqual(win.desc[10], 3, 'разделитель — над строкой пути')
         self.assertEqual(win.desc[2:4], b'\xff\xff', 'окно по центру')
         self.assert_rows(win, rows)
         self.assertEqual(win.color[2][1], 0xF0, 'курсор на первой строке')
@@ -751,10 +897,12 @@ class MenuEditor(unittest.TestCase):
         self.assertEqual(bytes(win.color[0][27:34]), b'\xf1' * 7)
         self.assertEqual(fs.mnu(), STAND_MNU, 'без правок файл не трогается')
         self.assertEqual(fs.names(), [b'MENU', b'wc.ini', b'wc.mnu'])
-        foot = self.plugin.text_at(win.desc[14] | win.desc[15] << 8)
-        self.assertEqual(foot[2:], b'Space on/off  A-Z,0-9 key  F5/F6 move  F2 save  Esc exit')
+        self.assertEqual(win.foot, b'Space on/off  Ins add  F4 name  F5/F6 move  F2 save  Esc')
+        self.assertEqual(bytes(win.text[win.h - 1][3:59]), win.foot, 'подсказка по центру')
 
-    def test_stale_lines_dropped_keys_fixed(self):
+    # 2026-12-08: пункты wc.mnu не теряются — ни чужие пути, ни файлы,
+    # которых нет (красные), ни повтор того же пути; клавиши чинятся
+    def test_foreign_and_stale_lines_kept(self):
         mnu = (b'a: first\rmenu\\one.spg\r\r'
                b'Q: ghost\rmenu\\missing.spg\r\r'
                b'A: dup key\rmenu\\TWO.SPG\r\r'
@@ -764,16 +912,30 @@ class MenuEditor(unittest.TestCase):
                b'Z: other dir\rgames\\five.spg\r')
         files = ['one.spg', 'two.spg', 'three.$c', 'four.spg', 'five.spg', 'zz.SPG']
         fs = FS(mnu, files)
-        a, wc = self.run_editor(fs, ['F2', 'ESC'])
+        a, wc = self.run_editor(fs, ['DOWN', 'F2', 'ESC'])
         self.assertEqual(a, 3)
         rows = ref_open(mnu, files)
-        win = self.screen(wc, 0)
-        self.assert_rows(win, rows)
-        self.assertEqual(bytes(win.text[0][27:34]), b'F2 MENU', 'выпадение — не правка')
-        self.assertEqual([(r[1], r[2]) for r in rows if r[0]],
-                         [(ord('A'), b'one.spg'), (ord('T'), b'two.spg'),
-                          (ord('H'), b'three.$c')])
+        self.assertEqual(rows, [
+            [True, ord('A'), b'menu\\one.spg', b'first', False],
+            [True, ord('Q'), b'menu\\missing.spg', b'ghost', True],
+            [True, ord('D'), b'menu\\two.spg', b'dup key', False],
+            [True, ord('B'), b'menu\\three.$c', b'bad key', False],
+            [True, ord('O'), b'menu\\one.spg', b'twice', False],
+            [True, ord('S'), b'menu\\SUB\\four.spg', b'sub', True],
+            [True, ord('Z'), b'games\\five.spg', b'other dir', True],
+            [False, 0, b'menu\\five.spg', b'five', False],
+            [False, 0, b'menu\\four.spg', b'four', False],
+            [False, 0, b'menu\\zz.SPG', b'zz', False]])
+        self.assert_rows(self.screen(wc, 0), rows)
+        miss = self.screen(wc, 1)
+        self.assert_rows(miss, rows, sel=1)
+        self.assertEqual(miss.row(miss.h - 3).rstrip(), b'  menu\\missing.spg - file not found')
+        self.assertEqual(bytes(miss.text[0][27:34]), b'F2 MENU', 'починка клавиш — не правка')
         self.assertEqual(fs.mnu(), ref_text(rows))
+        self.assertEqual(fs.mnu(), b'A: first\rmenu\\one.spg\r\rQ: ghost\rmenu\\missing.spg\r\r'
+                         b'D: dup key\rmenu\\two.spg\r\rB: bad key\rmenu\\three.$c\r\r'
+                         b'O: twice\rmenu\\one.spg\r\rS: sub\rmenu\\SUB\\four.spg\r\r'
+                         b'Z: other dir\rgames\\five.spg\r')
         self.assertEqual(fs.names(), [b'MENU', b'wc.ini', b'wc.mnu'])
 
     # --- правки ---------------------------------------------------------------
@@ -789,7 +951,7 @@ class MenuEditor(unittest.TestCase):
         self.assertEqual(rows[3][1], ord('N'))
         rows.insert(1, rows.pop(3))
         before_save = self.screen(wc, 6)
-        self.assert_rows(before_save, rows)
+        self.assert_rows(before_save, rows, sel=1)
         self.assertEqual(before_save.color[3][1], 0xF0, 'курсор — со строкой')
         self.assertEqual(bytes(before_save.text[0][27:35]), b'*F2 MENU')
         self.assertEqual(before_save.color[0][27], 0xF2)
@@ -809,13 +971,13 @@ class MenuEditor(unittest.TestCase):
         a, wc = self.run_editor(fs, keys)
         self.assertEqual(a, 3)
         rows = ref_open(STAND_MNU, STAND_FILES)
-        self.assert_rows(self.screen(wc, 4), rows)     # «q» на неотмеченной — ничего
+        self.assert_rows(self.screen(wc, 4), rows, sel=3)  # «q» на неотмеченной — ничего
         rows[3][0], rows[3][1] = True, ord('W')
         rows[0][1] = ord('N')                            # у WDC — прежняя клавиша NewGame
-        self.assert_rows(self.screen(wc, 6), rows)
+        self.assert_rows(self.screen(wc, 6), rows, sel=3)
         rows[3][1] = ord('5')
-        self.assert_rows(self.screen(wc, 7), rows)
-        self.assert_rows(self.screen(wc, 8), rows)       # «#» — не клавиша
+        self.assert_rows(self.screen(wc, 7), rows, sel=3)
+        self.assert_rows(self.screen(wc, 8), rows, sel=3)  # «#» — не клавиша
         self.assertEqual(fs.mnu(), ref_text(rows))
 
     def test_uncheck_drops_key_and_recheck(self):
@@ -861,8 +1023,8 @@ class MenuEditor(unittest.TestCase):
         self.assertEqual(a, 3)
         ask = self.screen(wc, 2)
         self.assertEqual(ask.row(2 + (5 - 1) // 2), centered(b'Save changed menu?'))
-        for y in (2, 3, 5, 6):
-            self.assertEqual(ask.row(y), b' ' * TEXT_W)
+        for y in (2, 3, 5, 6, ask.h - 3):
+            self.assertEqual(ask.row(y), b' ' * TEXT_W, 'строка %d' % y)
         self.assertEqual(wc.yn_calls[0], 2, 'выбрана Yes')
         self.assertEqual(wc.yn_calls[-1], 0xFF)
         rows = ref_open(STAND_MNU, STAND_FILES)
@@ -883,7 +1045,7 @@ class MenuEditor(unittest.TestCase):
         back = self.screen(wc, 3)
         rows = ref_open(STAND_MNU, STAND_FILES)
         rows.insert(1, rows.pop(0))
-        self.assert_rows(back, rows)
+        self.assert_rows(back, rows, sel=1)
         self.assert_status(back, b'Menu items:  3 of 20')
         self.assertEqual(fs.mnu(), STAND_MNU)
 
@@ -911,9 +1073,15 @@ class MenuEditor(unittest.TestCase):
         a, wc = self.run_editor(fs, ['F2', 'ESC'])
         self.assertEqual(a, 0)
         first = self.screen(wc, 0)
-        self.assertEqual(first.h, 7)
-        self.assertEqual(first.row(2), centered(b'No .spg or .$C files in /WC/MENU'))
+        rows = ref_open(STAND_MNU, fs=fs)
+        self.assertEqual([r[4] for r in rows], [True] * 3, 'пункты есть, файлов нет')
+        self.assertEqual(first.h, 3 + 7)
+        self.assert_rows(first, rows)
         self.assert_status(first, b'No folder /WC/MENU', 0x2F)
+        empty = self.screen(self.run_editor(FS(None, menu_dir=False), ['ESC'])[1], 0)
+        self.assertEqual(empty.h, 1 + 7)
+        self.assertEqual(empty.row(2), centered(b'No .spg or .$C files in /WC/MENU'))
+        self.assertEqual(empty.row(empty.h - 3), b' ' * TEXT_W)
         self.assert_status(self.screen(wc, 1), b'wc.mnu was NOT saved', 0x2F)
         self.assertEqual(fs.mnu(), STAND_MNU)
 
@@ -944,8 +1112,11 @@ class MenuEditor(unittest.TestCase):
         a, wc = self.run_editor(fs, ['DOWN', 'F2', 'ESC'])
         self.assertEqual(a, 3)
         self.assert_status(self.screen(wc, 0), b'wc.mnu is too long: read in part', 0x2F)
-        self.assert_status(self.screen(wc, 1), b'Menu items:  3 of 20')
-        self.assertEqual(fs.mnu(), ref_text(ref_open(STAND_MNU, STAND_FILES)))
+        self.assert_status(self.screen(wc, 1), b'Menu items: 20 of 20')
+        rows = ref_open(mnu, STAND_FILES)
+        self.assertEqual(sum(r[0] for r in rows), 20)
+        self.assertEqual(sum(r[4] for r in rows), 17, 'nothing.spg нет — красные')
+        self.assertEqual(fs.mnu(), ref_text(rows))
         self.assertIn((b'wc.mnu', 4), wc.reads)
 
     def test_reads_only_file_sectors(self):
@@ -997,25 +1168,27 @@ class MenuEditor(unittest.TestCase):
         rows = ref_open(None, files)
         win = self.screen(wc, 0)
         self.assert_rows(win, rows)
-        self.assertTrue(win.row(2)[11:54].endswith(b'...'))
+        # подпись нового пункта — не длиннее, чем покажет F2 (CAPTION_MAX)
+        self.assertEqual(win.row(2)[11:58], caption(long1.encode())[:CAPTION_MAX].ljust(44)
+                         + b'spg')
         for r in rows[:2]:
             r[0] = True
             give_key(rows, r)
         self.assertEqual(fs.mnu(), ref_text(rows))
-        for key, path in ref_parse(fs.mnu()):
+        for key, cap, path in ref_parse(fs.mnu()):
             self.assertTrue(path.startswith(b'menu\\'))
 
     def test_scroll_in_three_modes(self):
         files = ['prog%02d.spg' % i for i in range(40)]
-        for hei, rows_n in ((25, 14), (30, 19), (36, 25)):
+        for hei, rows_n in ((25, 13), (30, 18), (36, 24)):
             with self.subTest(hei=hei):
                 fs = FS(None, files)
                 a, wc = self.run_editor(fs, ['END', 'HOME', 'PGDN', 'ESC'], hei=hei)
                 rows = ref_open(None, files)
                 end = self.screen(wc, 1)
-                self.assertEqual(end.h, rows_n + 6)
+                self.assertEqual(end.h, rows_n + 7)
                 self.assertLessEqual(end.h, hei - 5)
-                self.assert_rows(end, rows, top=40 - rows_n)
+                self.assert_rows(end, rows, top=40 - rows_n, sel=39)
                 self.assertEqual(end.color[rows_n + 1][1], 0xF0)
                 bar = [end.text[2 + i][WIN_W - 1] for i in range(rows_n)]
                 self.assertEqual(bar, [0xB0] * (rows_n - 1) + [0xDB])
@@ -1029,7 +1202,8 @@ class MenuEditor(unittest.TestCase):
     def test_messages_even(self):
         for name in ('MsgAsk', 'MsgFull', 'MsgNoWc', 'MsgNoDir', 'MsgDirUnread', 'MsgNewMnu',
                      'MsgMnuLong', 'MsgMnuUnread', 'MsgTooMany', 'MsgSaved', 'MsgFailed',
-                     'MsgCheck', 'MsgTooLong', 'TxtEmpty'):
+                     'MsgCheck', 'MsgTooLong', 'TxtEmpty', 'MsgPathLong', 'MsgPickUnread',
+                     'MsgPickMany', 'MsgNoRoom', 'TxtNoPick'):
             with self.subTest(name=name):
                 self.assertEqual(len(self.plugin.text_at(self.plugin.sym[name])) % 2, 0)
 
@@ -1062,9 +1236,10 @@ class F2Menu(unittest.TestCase):
         for r in rows:
             r[0] = True
             give_key(rows, r)
-        self.assertEqual(caps, [b'%c: %s' % (r[1], caption(r[2])[:CAPTION_MAX]) for r in rows])
+        self.assertEqual(caps, [b'%c: %s' % (r[1], caption(last_comp(r[2]))[:CAPTION_MAX])
+                                for r in rows])
         self.assertTrue(all(len(c) <= F2_INNER for c in caps), 'строки — не шире окна F2')
-        self.assertEqual(paths, [b'menu\\' + r[2] for r in rows])
+        self.assertEqual(paths, [r[2] for r in rows])
 
     def test_f2_cuts_long_hand_written_caption(self):
         long_cap = b'A hand written caption longer than the F2 window'
@@ -1169,15 +1344,19 @@ class Faults(unittest.TestCase):
         return win.row(win.h - 2).strip(b' '), win.color[win.h - 2][1]
 
     def marked(self):
-        """Отмеченные записи (имя, клавиша) в порядке окна — из страницы данных."""
+        """Отмеченные записи (путь без «menu\\», клавиша) в порядке окна — из
+        страницы данных."""
         p = self.plugin
         data = p.wc.banks.get(PLUGIN_BASE + 1) if p.wc.mapped != PLUGIN_BASE + 1 \
             else bytes(p.cpu.memory[0xC000:0x10000])
         out = []
         for i in range(p.word('Count')):
             at = (data[0x3FFE - 2 * i] | data[0x3FFF - 2 * i] << 8) - 0xC000
-            if data[at]:
-                out.append((bytes(data[at + 4:at + 4 + data[at + 3]]), data[at + 1]))
+            if data[at] & 1:
+                path = bytes(data[at + 4:at + 4 + data[at + 3]])
+                if path.startswith(b'menu\\'):
+                    path = path[5:]
+                out.append((path, data[at + 1]))
         return out
 
     # R5: чужое расширение не обрывает список
@@ -1186,11 +1365,13 @@ class Faults(unittest.TestCase):
                  'good.spg', 'Hrust v1.3.spg']
         fs = FS(STAND_MNU, files)
         a, wc = self.run_editor(fs, ['F2', 'ESC'])
-        self.assertEqual(self.plugin.word('Count'), 2)
+        rows = ref_open(STAND_MNU, files)
+        self.assertEqual([r[2] for r in rows if not r[0]], [b'menu\\good.spg'])
+        self.assertEqual(self.plugin.word('Count'), 4, 'good, Hrust и пункты WDC, RUD')
         self.assertEqual(self.plugin.byte('CanSave'), 1)
-        self.assertEqual(self.status(self.screen(wc, 0)), (b'Menu items:  1 of 20', 0x1F))
+        self.assertEqual(self.status(self.screen(wc, 0)), (b'Menu items:  3 of 20', 0x1F))
         self.assertEqual(a, 3)
-        self.assertEqual(fs.mnu(), b'H: Hrust v1.3\rmenu\\Hrust v1.3.spg\r')
+        self.assertEqual(fs.mnu(), STAND_MNU)
 
     # R1, R14: отказ чтения /WC/MENU (API 58 — «конец») не роняет пункты
     # wc.mnu: файл, которого нет в списке, ищется по имени — найден: в список
@@ -1232,7 +1413,7 @@ class Faults(unittest.TestCase):
         self.assertEqual(self.plugin.byte('CanSave'), 1)
         self.assertEqual(self.marked(), [(b'LONGGA~1.SPG', ord('A'))])
         self.assertEqual(a, 3)
-        self.assertEqual(fs.mnu(), b'A: LONGGA~1\rmenu\\LONGGA~1.SPG\r')
+        self.assertEqual(fs.mnu(), b'A: game\rmenu\\LONGGA~1.SPG\r')
 
     def test_dir_read_error_after_menu_files_is_harmless(self):
         # Все файлы пунктов wc.mnu прочитаны раньше отказа: недочитан только
@@ -1243,19 +1424,27 @@ class Faults(unittest.TestCase):
         self.assertEqual(a, 3)
         self.assertEqual(fs.mnu(), ref_text(ref_open(STAND_MNU, files[:3])))
 
-    def test_verify_search_error_refuses_save(self):
+    # 2026-12-08: отказ поиска файла пункта — пункт как есть (не красный) и
+    # при записи не теряется
+    def test_verify_search_error_keeps_item(self):
         fs = FS(STAND_MNU, STAND_FILES)
-        a, wc = self.run_editor(fs, ['F2', 'ESC'], enum_stop=5,
-                                fentry_error={b'wdc v1.60.$c'})
-        self.assertEqual(a, 0)
+        err = {b'menu\\wdc v1.60.$c'}
+        a, wc = self.run_editor(fs, ['F2', 'ESC'], enum_stop=5, fentry_error=err)
+        rows = ref_open(STAND_MNU, STAND_FILES, enum_stop=5, fentry_error=err)
+        self.assertEqual(rows[0][2:], [b'menu\\WDC v1.60.$C', b'WDC v1.60', False])
+        self.assertEqual(a, 3)
         self.assertEqual(fs.mnu(), STAND_MNU)
 
-    def test_missing_files_still_drop(self):
+    # 2026-12-08: пункт без файла остаётся (красный), файл не .spg/.$C — тоже
+    def test_missing_files_kept_red(self):
         mnu = STAND_MNU + b'\rG: ghost\rmenu\\ghost.spg\r\rT: text\rmenu\\readme.txt\r'
         fs = FS(mnu, STAND_FILES)
         a, wc = self.run_editor(fs, ['F2', 'ESC'])
+        rows = ref_open(mnu, STAND_FILES)
+        self.assertEqual([(r[2], r[4]) for r in rows if r[0]][3:],
+                         [(b'menu\\ghost.spg', True), (b'menu\\readme.txt', False)])
         self.assertEqual(a, 3)
-        self.assertEqual(fs.mnu(), ref_text(ref_open(STAND_MNU, STAND_FILES)))
+        self.assertEqual(fs.mnu(), mnu)
 
     # R4: цепочка короче файла — чтение и запись не «успешны»
     def test_short_chain_read_refused(self):
@@ -1341,7 +1530,7 @@ class Faults(unittest.TestCase):
                     m[s['FreePtr']:s['FreePtr'] + 2] = (0xFF80).to_bytes(2, 'little')
                     m[s['IdxLow']:s['IdxLow'] + 2] = (0xFF82).to_bytes(2, 'little')
                     m[s['Count']:s['Count'] + 2] = (63).to_bytes(2, 'little')
-                    m[0xA801:0xA802 + n] = b'A' * (n - 4) + b'.spg\0'
+                    m[0xA805:0xA806 + n] = b'A' * (n - 4) + b'.spg\0'   # ENTBUF+5
                     m[0xFF80:0x10000] = b'\xDD' * 0x80
                     m[0x0000:0x0100] = b'\xEE' * 0x100
                 c = direct(p, 'AddItem', setup)
@@ -1366,10 +1555,12 @@ class Faults(unittest.TestCase):
 
     # R10: «*» снимается, когда правку вернули, и при тексте длиннее 2047
     def test_overflow_menu_clean_after_undo(self):
+        # «K:» без пробела: редактор пишет «K: » — на 20 байт длиннее 2047
         names = ['%02d' % i + 'x' * 68 + '.spg' for i in range(20)]
-        mnu = b'\r'.join(bytes([65 + i]) + b':\rmenu\\' + n.encode() + b'\r'
+        mnu = b'\r'.join(bytes([65 + i]) + b':' + b'c' * 18 + b'\rmenu\\' + n.encode() + b'\r'
                          for i, n in enumerate(names))
         self.assertLessEqual(len(mnu), 2047)
+        self.assertGreater(len(mnu) + 20, 2047)
         fs = FS(mnu, names)
         a, wc = self.run_editor(fs, ['F6', 'F5', 'ESC'])
         self.assertEqual(a, 0)
@@ -1493,6 +1684,329 @@ class Faults(unittest.TestCase):
         bu = p.sym['F2.F2BU']
         self.assertEqual(bytes(p.cpu.memory[bu:bu + 10]), b'A: valid\r\0')
         self.assertEqual([n for n, _ in wc.reads], [b'wc.mnu'])
+
+
+# --- пути не из /WC/MENU, подписи, окно выбора (2026-12-08) --------------------
+
+USER_MENU = [(b'Z', b'zifi', b'menu\\zifi.spg'),
+             (b'P', b'proteusT', b'menu\\proteusT.$C'),
+             (b'F', b'fatall', b'menu\\fatall.$c'),
+             (b'W', b'wildple', b'menu\\wildple.spg'),
+             (b'R', b'rc_2_6fr', b'menu\\rc_2_6fr.spg'),
+             (b'C', b'WDC v1.60', b'menu\\WDC v1.60.$C'),
+             (b'U', b'Hrust v1.3', b'menu\\Hrust v1.3.spg'),
+             (b'V', b'RUD v2.42', b'menu\\RUD v2.42.spg'),
+             (b'M', b'DCU 2.31m', b'menu\\DCU 2.31m.$c'),
+             (b'D', b'demeter', b'menu\\demeter.$c'),
+             (b'Q', b'Quake2', b'..\\GAMES\\VDAC4\\QUAKE2\\_Q2.spg')]
+USER_MNU = b'\r'.join(b'%s: %s\r%s\r' % it for it in USER_MENU)
+QUAKE = b'..\\GAMES\\VDAC4\\QUAKE2\\_Q2.spg'
+
+
+def add_world(fs):
+    """Каталоги загрузочного тома вне WC: GAMES, DEMOS и файл в корне."""
+    fs.put('GAMES\\VDAC4\\QUAKE2\\_Q2.spg', data=bytes(700))
+    fs.put('GAMES\\arcade.spg', data=bytes(700))
+    fs.put('GAMES\\readme.txt', data=bytes(10))
+    fs.put('DEMOS\\megademo.spg', data=bytes(700))
+    fs.put('DEMOS\\intro.$C', data=bytes(700))
+    fs.put('boot.$C', data=bytes(700))
+    return fs
+
+
+def user_fs(mnu=USER_MNU):
+    files = [p[5:].decode('cp866') for _, _, p in USER_MENU if p.startswith(b'menu\\')]
+    return add_world(FS(mnu, files))
+
+
+ROOT = [(b'DEMOS', 1), (b'GAMES', 1), (b'WC', 1), (b'boot.$C', 2)]
+GAMES = [(b'..', 0), (b'VDAC4', 1), (b'arcade.spg', 2)]
+PICK_ROWS = 25 - 12 + 1                         # окно выбора при 25 строках
+
+
+class ForeignPaths(unittest.TestCase):
+    """Пути не из /WC/MENU: держатся байт в байт, файла нет — красные;
+    подпись — F4; Ins — файл из любого каталога."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.plugin = Plugin()
+
+    def run_editor(self, fs, keys, **kw):
+        wc = WC(fs, keys, **kw)
+        a = self.plugin.run(wc)
+        return a, wc
+
+    def screen(self, wc, i):
+        return wc.snaps[i][1][self.plugin.sym['Window']]
+
+    assert_rows = MenuEditor.assert_rows
+    status = MenuEditor.status
+    assert_status = MenuEditor.assert_status
+
+    def assert_pick(self, win, entries, sel, folder, top=0):
+        """Окно выбора: строки, курсор, строка пути «\\каталог\\имя»."""
+        self.assertEqual((win.w, win.h), (WIN_W, PICK_ROWS + 6))
+        self.assertEqual(win.desc[10], 2, 'разделитель — над строкой пути')
+        self.assertEqual(win.title, b'ADD FILE')
+        self.assertEqual(bytes(win.text[0][27:35]), b'ADD FILE', 'заголовок по центру')
+        self.assertEqual(win.foot, b'Enter - open/add  Backspace - up  Esc - cancel')
+        for i in range(PICK_ROWS):
+            j = top + i
+            exp = ref_pick_row(*entries[j]) if j < len(entries) else b' ' * TEXT_W
+            self.assertEqual(win.row(2 + i), exp, 'строка %d' % i)
+            if j < len(entries):
+                self.assertEqual(win.color[2 + i][1], 0xF0 if j == sel else 0x1F)
+        name, rank = entries[sel]
+        if rank == 0:
+            full = b'\\' + folder.rstrip(b'\\').rpartition(b'\\')[0]
+            full = full.rstrip(b'\\') + b'\\'
+        else:
+            full = b'\\' + folder + name + (b'\\' if rank == 1 else b'')
+        self.assertEqual(win.row(win.h - 2), ref_path_row(full))
+
+    # --- чужие пути ----------------------------------------------------------
+
+    def test_user_menu_byte_for_byte(self):
+        fs = user_fs()
+        a, wc = self.run_editor(fs, ['END', 'F2', 'ESC'])
+        rows = ref_open(USER_MNU, fs=user_fs())
+        self.assertEqual(rows[10], [True, ord('Q'), QUAKE, b'Quake2', False])
+        self.assertEqual(len(rows), 11)
+        end = self.screen(wc, 1)
+        self.assertEqual(end.h, 11 + 7)
+        self.assert_rows(end, rows, sel=10)
+        self.assertEqual(end.row(end.h - 3).rstrip(), b'  ' + QUAKE)
+        self.assert_status(end, b'Menu items: 11 of 20')
+        self.assertEqual(a, 3)
+        self.assertEqual(fs.mnu(), USER_MNU, 'записан байт в байт')
+        wc = WC(fs, [ord('q')])
+        self.assertEqual(self.plugin.run(wc, entry=0x12), 0)
+        self.assertEqual(wc.reads[-1], (b'_Q2.spg', 2), 'F2 запускает «..\\» путь')
+
+    def test_user_menu_crlf_paths_kept(self):
+        mnu = USER_MNU.replace(b'\r', b'\r\n')
+        fs = user_fs(mnu)
+        a, wc = self.run_editor(fs, ['F2', 'ESC'])
+        self.assertEqual(a, 3)
+        self.assertEqual(fs.mnu(), USER_MNU, 'конец строки — CR, пути те же')
+
+    def test_missing_foreign_file_red(self):
+        fs = user_fs()
+        fs.root.get('GAMES').get('VDAC4').get('QUAKE2').children.clear()
+        a, wc = self.run_editor(fs, ['END', 'UP', 'ESC'])
+        self.assertEqual(a, 0)
+        rows = ref_open(USER_MNU, fs=fs)
+        self.assertTrue(rows[10][4])
+        cur = self.screen(wc, 1)
+        self.assert_rows(cur, rows, sel=10)
+        self.assertEqual(cur.color[2 + 10][1], 0xF2, 'под курсором — красный на белом')
+        self.assertEqual(cur.row(cur.h - 3).rstrip(), b'  ' + QUAKE + b' - file not found')
+        self.assertEqual(cur.color[cur.h - 3][1], 0x1A)
+        other = self.screen(wc, 2)
+        self.assertEqual(other.color[2 + 10][1], 0x1A, 'без курсора — красный на синем')
+        self.assertEqual(other.row(other.h - 3), ref_path_row(b'menu\\demeter.$c'))
+
+    def test_long_path_row_shows_end(self):
+        deep = 'LONGFOLDERNAME\\' * 5 + 'last.spg'
+        path = b'..\\' + deep.encode()
+        mnu = b'L: long\r' + path + b'\r\rG: gone\r' + path.replace(b'last', b'gone') + b'\r'
+        fs = FS(mnu, [])
+        fs.put(deep, data=bytes(700))
+        a, wc = self.run_editor(fs, ['DOWN', 'ESC'])
+        first, second = self.screen(wc, 0), self.screen(wc, 1)
+        self.assertEqual(first.row(first.h - 3), ref_path_row(path))
+        self.assertTrue(first.row(first.h - 3).startswith(b'  ...') and
+                        first.row(first.h - 3).rstrip().endswith(b'last.spg'))
+        gone = path.replace(b'last', b'gone')
+        self.assertEqual(second.row(second.h - 3), ref_path_row(gone, True))
+        self.assertTrue(second.row(second.h - 3).rstrip().endswith(b'gone.spg - file not found'))
+
+    def test_space_drops_foreign_item(self):
+        fs = user_fs()
+        a, wc = self.run_editor(fs, ['DOWN', 'DOWN', 'SPACE', 'END', 'SPACE', 'F2', 'ESC'])
+        self.assertEqual(a, 3)
+        off = self.screen(wc, 5)
+        rows = ref_open(USER_MNU, fs=user_fs())
+        for i in (2, 10):
+            rows[i][0], rows[i][1] = False, 0
+        self.assert_rows(off, rows, sel=10)
+        self.assertEqual(bytes(off.text[0][27:35]), b'*F2 MENU')
+        left = [it for i, it in enumerate(USER_MENU) if i not in (2, 10)]
+        self.assertEqual(fs.mnu(), b'\r'.join(b'%s: %s\r%s\r' % it for it in left))
+        again = ref_open(fs.mnu(), fs=fs)
+        self.assertEqual(again[-1], [False, 0, b'menu\\fatall.$c', b'fatall', False])
+        self.assertFalse(any(r[2] == QUAKE for r in again), 'чужой путь — больше не в окне')
+
+    # --- подпись (F4) --------------------------------------------------------
+
+    def field(self, win, y, text):
+        """Поле правки в строке y: «[текст___]» с колонки 10 строки."""
+        self.assertEqual(win.row(y)[10:49], b'[' + text + b'_' * (CAPTION_MAX - len(text)) + b']')
+        self.assertEqual(win.color[y][1], 0x1F, 'строка правки — цветом окна')
+        cur = 11 + 1 + len(text)
+        self.assertEqual(win.color[y][cur], 0xF0, 'курсор поля — за последним знаком')
+
+    def test_f4_caption_edit(self):
+        fs = FS(STAND_MNU, STAND_FILES)
+        keys = ['F4'] + ['BACKSPACE'] * 5 + [ord('X'), 'CTRLSHIFT', 0xA0, 'ENTER', 'F2', 'ESC']
+        a, wc = self.run_editor(fs, keys)
+        self.assertEqual(a, 3)
+        start = self.screen(wc, 1)
+        self.field(start, 2, b'WDC v1.60')
+        self.assertEqual(start.foot, b'ENG  Ctrl+Shift - language  Enter - accept  Esc - cancel')
+        self.field(self.screen(wc, 7), 2, b'WDC X')
+        rus = self.screen(wc, 8)
+        self.assertEqual(rus.foot, b'RUS  Ctrl+Shift - language  Enter - accept  Esc - cancel')
+        self.assertEqual(bytes(rus.text[rus.h - 1][3:59]), rus.foot)
+        self.field(self.screen(wc, 9), 2, b'WDC X\xa0')
+        self.assertEqual(wc.typed, [(0, ord('X')), (0, 0xA0)], 'знаки — с раскладкой (A\'=0)')
+        done = self.screen(wc, 10)
+        rows = ref_open(STAND_MNU, STAND_FILES)
+        rows[0][3] = b'WDC X\xa0'
+        self.assert_rows(done, rows)
+        self.assertEqual(bytes(done.text[0][27:35]), b'*F2 MENU')
+        self.assertEqual(done.foot, b'Space on/off  Ins add  F4 name  F5/F6 move  F2 save  Esc')
+        self.assertEqual(bytes(self.screen(wc, 11).text[0][27:34]), b'F2 MENU')
+        self.assertEqual(fs.mnu(), STAND_MNU.replace(b'W: WDC v1.60', b'W: WDC X\xa0'))
+        self.assertEqual(self.plugin.cpu.memory[0x781A], 1, 'язык — общий с WC')
+
+    def test_f4_esc_and_same_text_are_not_edits(self):
+        for keys in (['F4', 'BACKSPACE', 'ESC', 'ESC'],
+                     ['F4', 'BACKSPACE', ord('0'), 'ENTER', 'ESC']):
+            with self.subTest(keys=keys):
+                fs = FS(STAND_MNU, STAND_FILES)
+                a, wc = self.run_editor(fs, keys)
+                self.assertEqual(a, 0)
+                self.assertEqual(wc.yn_calls, [], 'правки нет — вопроса нет')
+                last = self.screen(wc, -1)
+                self.assertEqual(bytes(last.text[0][27:34]), b'F2 MENU')
+                self.assert_rows(last, ref_open(STAND_MNU, STAND_FILES))
+                self.assertEqual(fs.mnu(), STAND_MNU)
+
+    def test_f4_limit_and_unchecked_item(self):
+        fs = FS(STAND_MNU, STAND_FILES)
+        keys = ['DOWN', 'DOWN', 'DOWN', 'F4'] + [ord('n')] * 31 + ['ENTER', 'SPACE', 'F2', 'ESC']
+        a, wc = self.run_editor(fs, keys)
+        full = self.screen(wc, 4 + 30)
+        text = b'NewGame' + b'n' * 30
+        self.assertEqual(full.row(5)[10:49], b'[' + text + b']')
+        self.assertEqual(full.color[5][11 + 1 + 37], 0xF0, 'поле полно — курсор на «]»')
+        unchecked = self.screen(wc, 4 + 31 + 1)
+        self.assertEqual(bytes(unchecked.text[0][27:34]), b'F2 MENU', 'не пункт меню — не правка')
+        self.assertEqual(a, 3)
+        self.assertEqual(fs.mnu(), STAND_MNU + b'\rN: ' + text + b'\rmenu\\NewGame.spg\r')
+
+    # --- окно выбора (Ins) ---------------------------------------------------
+
+    def test_ins_adds_file_below_cursor(self):
+        stand = add_world(FS(STAND_MNU, STAND_FILES))
+        keys = ['DOWN', 'INS', 'DOWN', 'ENTER', 'DOWN', 'DOWN', 'ENTER', 'F2', 'ESC']
+        a, wc = self.run_editor(stand, keys)
+        self.assert_pick(self.screen(wc, 2), ROOT, 0, b'')
+        self.assert_pick(self.screen(wc, 3), ROOT, 1, b'')
+        self.assert_pick(self.screen(wc, 4), GAMES, 0, b'GAMES\\')
+        self.assert_pick(self.screen(wc, 5), GAMES, 1, b'GAMES\\')
+        self.assert_pick(self.screen(wc, 6), GAMES, 2, b'GAMES\\')
+        added = self.screen(wc, 7)
+        rows = ref_open(STAND_MNU, STAND_FILES)
+        rows.insert(2, [True, ord('A'), b'..\\GAMES\\arcade.spg', b'arcade', False])
+        self.assertEqual(added.h, len(rows) + 7)
+        self.assert_rows(added, rows, sel=2)
+        self.assertEqual(bytes(added.text[0][27:35]), b'*F2 MENU')
+        self.assert_status(added, b'Menu items:  4 of 20')
+        self.assertEqual(added.foot, b'Space on/off  Ins add  F4 name  F5/F6 move  F2 save  Esc')
+        self.assertEqual(a, 3)
+        self.assertEqual(stand.mnu(), ref_text(rows))
+        wc = WC(stand, [ord('a')])
+        self.assertEqual(self.plugin.run(wc, entry=0x12), 0)
+        self.assertEqual(wc.reads[-1], (b'arcade.spg', 2), 'F2 запускает добавленный')
+
+    def test_ins_into_empty_list(self):
+        fs = add_world(FS(None, []))
+        a, wc = self.run_editor(fs, ['INS', 'DOWN', 'ENTER', 'DOWN', 'DOWN', 'ENTER', 'F2', 'ESC'])
+        self.assertEqual(a, 3)
+        self.assertEqual(fs.mnu(), b'A: arcade\r..\\GAMES\\arcade.spg\r')
+
+    def test_backspace_and_dotdot_return_to_folder(self):
+        fs = user_fs()
+        keys = ['INS', 'DOWN', 'ENTER', 'DOWN', 'ENTER', 'BACKSPACE', 'ENTER', 'ENTER',
+                'ESC', 'ESC']
+        a, wc = self.run_editor(fs, keys)
+        vdac4 = [(b'..', 0), (b'QUAKE2', 1)]
+        self.assert_pick(self.screen(wc, 5), vdac4, 0, b'GAMES\\VDAC4\\')
+        self.assert_pick(self.screen(wc, 6), GAMES, 1, b'GAMES\\')       # Backspace
+        self.assert_pick(self.screen(wc, 7), vdac4, 0, b'GAMES\\VDAC4\\')
+        self.assert_pick(self.screen(wc, 8), GAMES, 1, b'GAMES\\')       # Enter на «..»
+        back = self.screen(wc, 9)
+        self.assertEqual(bytes(back.text[0][27:34]), b'F2 MENU', 'Esc — без правки')
+        self.assertEqual(back.h, 11 + 7)
+        self.assertEqual(a, 0)
+        self.assertEqual(wc.yn_calls, [])
+
+    def test_ins_wc_menu_file_is_the_list_record(self):
+        fs = add_world(FS(STAND_MNU, STAND_FILES))
+        keys = (['DOWN', 'INS', 'DOWN', 'DOWN', 'ENTER', 'DOWN', 'ENTER'] + ['DOWN'] * 5
+                + ['ENTER', 'F2', 'ESC'])
+        a, wc = self.run_editor(fs, keys)
+        self.assert_pick(self.screen(wc, 5), [(b'..', 0), (b'MENU', 1)], 0, b'WC\\')
+        menu = [(b'..', 0), (b'SUB', 1), (b'Hrust v1.3.spg', 2), (b'NewGame.spg', 2),
+                (b'RUD v2.42.spg', 2), (b'Test.$C', 2), (b'WDC v1.60.$C', 2)]
+        self.assert_pick(self.screen(wc, 12), menu, 5, b'WC\\MENU\\')
+        done = self.screen(wc, 13)
+        rows = ref_open(STAND_MNU, STAND_FILES)
+        rows[4][0], rows[4][1] = True, ord('T')
+        self.assertEqual(done.h, len(rows) + 7, 'запись та же — строк столько же')
+        self.assert_rows(done, rows, sel=4)
+        self.assertEqual(a, 3)
+        self.assertEqual(fs.mnu(), STAND_MNU + b'\rT: Test\rmenu\\Test.$C\r')
+
+    def test_ins_same_foreign_path_moves_cursor(self):
+        fs = user_fs()
+        keys = ['INS', 'DOWN', 'ENTER', 'DOWN', 'ENTER', 'DOWN', 'ENTER', 'DOWN', 'ENTER', 'ESC']
+        a, wc = self.run_editor(fs, keys)
+        last = self.screen(wc, -1)
+        rows = ref_open(USER_MNU, fs=user_fs())
+        self.assert_rows(last, rows, sel=10)
+        self.assertEqual(bytes(last.text[0][27:34]), b'F2 MENU', 'повтора нет — правки нет')
+        self.assertEqual(a, 0)
+
+    def test_picker_long_path_refused(self):
+        fs = FS(STAND_MNU, STAND_FILES)
+        d = 'D' * 200
+        fs.put(d + '\\' + 'E' * 60 + '\\x.spg', data=bytes(700))
+        fs.put(d + '\\' + 'f' * 60 + '.spg', data=bytes(700))
+        keys = ['INS', 'ENTER', 'DOWN', 'ENTER', 'DOWN', 'ENTER', 'UP', 'ESC', 'ESC']
+        a, wc = self.run_editor(fs, keys)
+        inside = [(b'..', 0), (b'E' * 60, 1), (b'f' * 60 + b'.spg', 2)]
+        self.assert_pick(self.screen(wc, 2), inside, 0, d.encode() + b'\\')
+        self.assert_pick(self.screen(wc, 3), inside, 1, d.encode() + b'\\')
+        for i in (4, 6):
+            win = self.screen(wc, i)
+            self.assertEqual(win.row(win.h - 2), centered(b'Path is too long'))
+            self.assertEqual(win.color[win.h - 2][1], 0x2F)
+        self.assert_pick(self.screen(wc, 7), inside, 1, d.encode() + b'\\')
+        self.assertEqual(a, 0)
+        self.assertEqual(fs.mnu(), STAND_MNU)
+
+    def test_picker_unreadable_folder(self):
+        fs = user_fs()
+        keys = ['INS', 'DOWN', 'ENTER', 'BACKSPACE', 'ESC', 'ESC']
+        a, wc = self.run_editor(fs, keys, fentry_error={b'games'})     # каталоги — по одному
+        bad = self.screen(wc, 3)
+        self.assertEqual(bad.row(2), centered(b'No folders or .spg/.$C files'))
+        self.assertEqual(bad.row(bad.h - 2), centered(b'Folder could not be read'))
+        self.assertEqual(bad.color[bad.h - 2][1], 0x2F)
+        self.assert_pick(self.screen(wc, 4), ROOT, 1, b'')
+        self.assertEqual(a, 0)
+
+    def test_ins_refused_when_menu_full(self):
+        mnu = b'\r'.join(b'%c: x\rmenu\\f%02d.spg\r' % (65 + i, i) for i in range(20))
+        fs = FS(mnu, ['f%02d.spg' % i for i in range(20)])
+        a, wc = self.run_editor(fs, ['INS', 'ESC'])
+        self.assert_status(self.screen(wc, 1), b'Menu can hold 20 items at most', 0x2F)
+        self.assertEqual(len(wc.history), 1, 'окно выбора не открывалось')
+        self.assertEqual(a, 0)
 
 
 if __name__ == '__main__':
