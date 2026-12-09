@@ -113,12 +113,15 @@ POOL_LIMIT      EQU PLEPG-PLGPG
 HEADERS         EQU #C000       ; окно #C000
 
 REC_BASE        EQU 0           ; база плагина, #FF — не загружен
+; Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #10; поле кластера
+; через REC_CLUSTER — его же: REGISTER, CAPTURE, LOAD_PLUGIN)
 ; +1..+10 записи — выбранные опции строки wc.ini (LOPTION ядра, API 83 PRM_PL
 ; читает их из этой таблицы), поэтому свои поля менеджер держит в резерве +230.
 ; До 2026-12-09 кластер лежал в +1..+4, отметка — в +5..+6: опции плагинов
 ; ниже строки менеджера (MOUNTER -memory, GSPLAYER -midi_chip...) пропадали.
 REC_CLUSTER     EQU 230         ; первый кластер .WMF, 4 байта
 REC_STAMP       EQU 234         ; отметка последнего запуска, 2 байта
+; Андрей Карпов (andykarpov) - 2026-12-09 - end
 REC_PAGES       EQU 34
 REC_ENTRY       EQU 35
 REC_BLOCKS      EQU 36

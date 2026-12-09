@@ -1065,6 +1065,7 @@ IVDn    DB "none    "
 PLresJP PUSH BC:CALL MNG8_PL
         POP BC:JP (HL)
         DS 2
+; Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #6)
 ; Шлюз работает из копии в PLresAD (#6020): адрес и страница пишутся в неё.
 ; Шаблон лежит в окне #8000, где в момент вызова стоит страница плагина.
 ; Возвращается абсолютная страница из PG8, поэтому MNG8, а не MNG8_PL.
@@ -1079,6 +1080,7 @@ REScPG  LD A,0
         PUSH BC:CALL @WCVW.MNG8
         POP BC
         RET
+; Андрей Карпов (andykarpov) - 2026-12-09 - end
 
 PLresCP LD HL,PLresJP,DE,PLresAD
         LD BC,PLresLN:LDIR
