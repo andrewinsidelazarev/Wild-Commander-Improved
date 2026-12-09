@@ -40,6 +40,19 @@ void wc_map_buffer(u8 page) __sdcccall(1) __naked
   __endasm;
 }
 
+// PRM_PL (API 83): номер (1..10) варианта параметра n (1..8) из заголовка
+// (+260), который выбрала строка плагина в wc.ini; вариант по умолчанию, если
+// в строке другие опции; 0 — если опций нет совсем.
+u8 wc_param(u8 n) __sdcccall(1) __naked
+{
+  n;
+  __asm
+    ex af, af
+    ld a, #83
+    jp _WCAPI
+  __endasm;
+}
+
 bool wc_api__bool(u8 a) __sdcccall(0) __naked
 {
   a;  // to avoid SDCC warning
