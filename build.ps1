@@ -239,6 +239,52 @@ if ($StockDsdzcPackedHash -ne '06742113aff8306b39a1a808ae6042cafc784d7dc9ee6aa0b
 }
 # Codex - 2026-07-17 - end
 
+# Claude - 2026-12-08 - begin
+# SD-ZC со сверкой служебного сектора перед обратной записью: распаковка
+# точного DOSpSDZC35.CPD, три правки входов по 4 байта и код за образом
+# (source/DSDZC_GUARD.ASM, SDZC_GUARD.INC). tools/check_sdzc_guard.py сверяет,
+# что вне трёх входов образ байт в байт штатный. Вариант едет HR-потоком в
+# FILEX.WMF вместе с образом служебной страницы (SDZC_GUARD_PAGE.INC), его
+# ставит установщик FILEX; boot.$C по-прежнему везёт штатный блок.
+$StockDsdzcRaw = Join-Path $DriverBuildDir 'DSDZC_STOCK.bin'
+$GuardRaw = Join-Path $DriverBuildDir 'DSDZC_GUARD.bin'
+$GuardPacked = Join-Path $DriverBuildDir 'DSDZC_GUARD.CPD'
+$GuardVerify = Join-Path $DriverBuildDir 'DSDZC_GUARD.verify.bin'
+$GuardSymbols = Join-Path $DriverBuildDir 'DSDZC_GUARD.sym'
+$GuardPage = Join-Path $DriverBuildDir 'SDZC_GUARD_PAGE.bin'
+Remove-Item -LiteralPath $StockDsdzcRaw, $GuardRaw, $GuardPacked, $GuardVerify, `
+    $GuardSymbols, $GuardPage -Force -ErrorAction SilentlyContinue
+Push-Location -LiteralPath $ProjectRootAlias
+try {
+    & $Mhmt '-hst' '-zxh' '-d' "$ProjectRootAscii/source/DOSpSDZC35.CPD" `
+        "$ProjectRootAscii/Build/driver-runtime/DSDZC_STOCK.bin"
+    if ($LASTEXITCODE -ne 0) { throw 'Stock SD-ZC unpack failed.' }
+    & $SjasmPlus '--nologo' '--msg=err' `
+        "--sym=$ProjectRootAscii/Build/driver-runtime/DSDZC_GUARD.sym" `
+        "--lst=$ProjectRootAscii/Build/driver-runtime/DSDZC_GUARD.lst" `
+        "$ProjectRootAscii/source/DSDZC_GUARD.ASM"
+    if ($LASTEXITCODE -ne 0) { throw 'DSDZC_GUARD.ASM assembly failed.' }
+    & $Mhmt '-hst' '-zxh' "$ProjectRootAscii/Build/driver-runtime/DSDZC_GUARD.bin" `
+        "$ProjectRootAscii/Build/driver-runtime/DSDZC_GUARD.CPD"
+    if ($LASTEXITCODE -ne 0) { throw 'DSDZC_GUARD packing failed.' }
+    Set-HrustPackedLength -Path $GuardPacked
+    & $Mhmt '-hst' '-zxh' '-d' "$ProjectRootAscii/Build/driver-runtime/DSDZC_GUARD.CPD" `
+        "$ProjectRootAscii/Build/driver-runtime/DSDZC_GUARD.verify.bin"
+    if ($LASTEXITCODE -ne 0) { throw 'DSDZC_GUARD unpack check failed.' }
+} finally {
+    Pop-Location
+}
+if ((Get-Item -LiteralPath $StockDsdzcRaw).Length -ne 1164) { throw 'Unexpected stock SD-ZC runtime size.' }
+& python (Join-Path $ProjectRoot 'tools\check_sdzc_guard.py') $StockDsdzcRaw $GuardRaw $GuardSymbols
+if ($LASTEXITCODE -ne 0) { throw 'SD-ZC guard variant check failed.' }
+if ((Get-FileHash -LiteralPath $GuardRaw -Algorithm SHA256).Hash -ne
+    (Get-FileHash -LiteralPath $GuardVerify -Algorithm SHA256).Hash) {
+    throw 'DSDZC_GUARD packed runtime does not unpack byte-for-byte.'
+}
+Remove-Item -LiteralPath $GuardVerify -Force
+$global:LASTEXITCODE = 0
+# Claude - 2026-12-08 - end
+
 # Claude - 2026-09-26 - begin
 # Ресурсы запуска — шрифт FONT32L3 (#800) и пара распаковщиков MLZ50F (#E9) и
 # DEHR1M (#117) — нужны только VDAC, который раскладывает их по страницам #01
@@ -983,6 +1029,10 @@ if ($LASTEXITCODE -ne 0) { throw 'FILEX overlay tests failed.' }
 & python (Join-Path $ProjectRoot 'tests\core32_unreal\test_media_guard.py')
 if ($LASTEXITCODE -ne 0) { throw 'SD-ZC removed card tests failed.' }
 # Claude - 2026-10-11 - end
+# Claude - 2026-12-08: сверка сектора SD-ZC перед обратной записью — установка
+# служебной страницы FILEX, копия сектора, отказ записи при расхождении CRC.
+& python (Join-Path $ProjectRoot 'tests\core32_unreal\test_sdzc_guard.py')
+if ($LASTEXITCODE -ne 0) { throw 'SD-ZC sector guard tests failed.' }
 
 # Шина SPI (SD и FT812 VDAC2) в покое до первого обращения WC: сброс TS-Config
 # её не нормализует; установщик выполняет SpiBusIdle до FINI.

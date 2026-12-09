@@ -395,8 +395,11 @@ class DriverSwapChs(DriverSwap):
     """Claude - 2026-11-17: после установки FILEX (OVERLAY_STATE=1) DOS_SWP
     распаковывает Nemo и SMUC в варианте с адресацией CHS (source/IDE_CHS.INC)
     из страницы FILEX — каталог FILEX_CHS_* сразу за его установщиком. На время
-    DEHR страница FILEX стоит в окне #8000, потом окно получает прежнюю. SD-ZC
-    и NGS — прежние. Чужая метка каталога — штатные потоки."""
+    DEHR страница FILEX стоит в окне #8000, потом окно получает прежнюю. NGS —
+    прежний. Чужая метка каталога — штатные потоки.
+    Claude - 2026-12-08: SD-ZC (оба слота, DR2) — оттуда же, в варианте со
+    сверкой служебного сектора перед обратной записью (DSDZC_GUARD.bin), и его
+    входы таблицы, как у штатного, — через проверку вынутой карты (ZCG_*)."""
 
     FILEX_PAGE = 0x70
 
@@ -414,6 +417,7 @@ class DriverSwapChs(DriverSwap):
         m.cpu.memory[ext['WDOS_EXT.RESIDENT_START']] = 1       # OVERLAY_STATE: FILEX поставлен
         cls.chs = {name: (ROOT / f'Build/driver-runtime/{name}_CHS.bin').read_bytes()
                    for name in ('DIDENEMO', 'DIDESMUC')}
+        cls.guard = (ROOT / 'Build/driver-runtime/DSDZC_GUARD.bin').read_bytes()
 
     def swap_from(self, a, page8=0x33):
         m = self.m
@@ -435,12 +439,23 @@ class DriverSwapChs(DriverSwap):
                 self.assertEqual([p for p in self.m.ports if p[0] == 0x12AF],
                                  [(0x12AF, self.FILEX_PAGE), (0x12AF, 0x33)])
                 self.assertEqual(self.m.page(0xE8), self.e8, 'страница #E8 изменилась')
-        for a, name in ((1, 'DR2'), (2, 'DR3'), (6, 'DR2')):
-            with self.subTest(a=a, driver=name):
+        ext = ext_symbols()
+        for a, slave in ((1, 0), (6, 1)):
+            with self.subTest(a=a, driver='DSDZC_GUARD'):
                 selected, driver = self.swap_from(a)
-                reference = self.reference(name)
-                self.assertEqual(driver[0x80:], reference[0x80:], 'не IDE — штатный драйвер')
-                self.assertEqual([p for p in self.m.ports if p[0] == 0x12AF], [], 'окно #8000 не трогается')
+                self.assertEqual(selected, [(slave, 3)], 'SELDEV: A и страница #C000')
+                expected = bytearray(self.guard + bytes([self.FILL]) * (0x800 - len(self.guard)))
+                for at, guard in ((0x3810, 'ZCG_RDDSE'), (0x3813, 'ZCG_SDDSE'), (0x3816, 'ZCG_RDD256')):
+                    expected[at - 0x3800:at - 0x3800 + 2] = ext['WDOS_EXT.' + guard].to_bytes(2, 'little')
+                self.assertEqual(driver, bytes(expected), 'SD-ZC со сверкой по #3800')
+                self.assertEqual((self.m.mapped8, self.m.mapped), (0x33, 3), 'окна #8000 и #C000 не возвращены')
+                self.assertEqual([p for p in self.m.ports if p[0] == 0x12AF],
+                                 [(0x12AF, self.FILEX_PAGE), (0x12AF, 0x33)])
+        with self.subTest(a=2, driver='DR3'):
+            selected, driver = self.swap_from(2)
+            reference = self.reference('DR3')
+            self.assertEqual(driver[0x80:], reference[0x80:], 'NGS — штатный драйвер')
+            self.assertEqual([p for p in self.m.ports if p[0] == 0x12AF], [], 'окно #8000 не трогается')
 
     def test_foreign_directory(self):
         m = self.m
@@ -451,11 +466,63 @@ class DriverSwapChs(DriverSwap):
             selected, driver = self.swap_from(0)
             self.assertEqual(driver, self.reference('DR1'), 'Nemo — штатный поток')
             self.assertEqual(m.mapped8, 0x33)
+            selected, driver = self.swap_from(1)
+            self.assertEqual(driver[0x80:], self.reference('DR2')[0x80:], 'SD-ZC — штатный поток')
+            self.assertEqual(m.mapped8, 0x33)
         finally:
             page[0x0009] ^= 0xFF
             m.banks8[self.FILEX_PAGE] = bytes(page)
 
     test_drivers_moved_whole = None                         # проверено в DriverSwap
+
+
+# Claude - 2026-12-08
+class ErrorText(unittest.TestCase):
+    """Окно ошибки WC (WCFX.ERR0) печатает текст через ERR_TEXT (WCVLS): вариант
+    SD-ZC отклонил запись по сверке CRC (признак SDZC_REFUSED в резидентном
+    блоке) — признак снимается, «UNKNOWN ERROR!!» заменяется причиной; прочие
+    тексты печатаются как есть. Исполняется настоящий код WC из boot.$C после
+    установки ядра; остановка — на входе TXTPR."""
+
+    TEXT = b'\x0eSD read CRC error: write cancelled\x00'
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = Machine()
+        cls.m.call(cls.m.sym['WDOS.INSTALL_WILDDOS'])
+        cls.flag = cls.m.sym['WDOS_EXT.SDZC_REFUSED']
+        cls.installed = cls.m.cpu.memory[cls.flag]
+
+    def text(self, hl, flag):
+        m, cpu = self.m, self.m.cpu
+        cpu.memory[self.flag] = flag
+        cpu.sp, cpu.pc, cpu.hl, cpu.de, cpu.ix = 0x5FF0, m.sym['ERR_TEXT'], hl, 0x0201, m.sym['ERWND']
+        run_until(cpu, m.sym['TXTPR'])
+        self.assertEqual((cpu.de, cpu.ix, cpu.sp), (0x0201, m.sym['ERWND'], 0x5FF0), 'вход TXTPR')
+        return cpu.hl, cpu.memory[self.flag]
+
+    def test_flag_is_clear_after_install(self):
+        self.assertEqual(self.installed, 0)
+        self.assertEqual(ext_symbols()['WDOS_EXT.RESIDENT_END'], self.flag + 1, 'последний байт блока')
+
+    def test_err0_prints_through_the_choice(self):
+        err0, target = self.m.sym['WCFX.ERR0'], self.m.sym['ERR_TEXT']
+        code = bytes(self.m.cpu.memory[err0:err0 + 32])
+        self.assertIn(bytes([0x11, 0x01, 0x02, 0xCD, target & 0xFF, target >> 8]), code)
+
+    def test_refusal_names_the_cause(self):
+        sym = self.m.sym
+        self.assertEqual(self.text(sym['TER2X'], 1), (sym['TERCRC'], 0))
+        at = sym['TERCRC']
+        self.assertEqual(bytes(self.m.cpu.memory[at:at + len(self.TEXT)]), self.TEXT)
+
+    def test_other_text_clears_the_flag(self):
+        sym = self.m.sym
+        self.assertEqual(self.text(sym['TER2'], 1), (sym['TER2'], 0))
+
+    def test_without_refusal_nothing_changes(self):
+        sym = self.m.sym
+        self.assertEqual(self.text(sym['TER2X'], 0), (sym['TER2X'], 0))
 
 
 if __name__ == '__main__':

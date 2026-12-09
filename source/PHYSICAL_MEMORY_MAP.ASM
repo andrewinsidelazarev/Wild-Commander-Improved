@@ -27,6 +27,10 @@ WC_PHYS_WMF_META_PAGE          EQU WC_PHYS_IMPROVED_FIRST+1
 ; вернувшейся карты для сверки серийного номера (ZCG_RECOVER). Своя страница:
 ; ни буферы вызывающего, ни пул фона окон WC не трогаются.
 WC_PHYS_MEDIA_PAGE             EQU WC_PHYS_IMPROVED_FIRST+2
+; Claude - 2026-12-08: сверка сектора SD-ZC перед обратной записью — копии
+; служебных секторов с CRC карты, их теги, таблицы CRC16 и код сверки
+; (source/SDZC_GUARD_PAGE.INC). Ставит установщик FILEX.WMF.
+WC_PHYS_SDGUARD_PAGE           EQU WC_PHYS_IMPROVED_FIRST+3
 
 ; Штатные страницы Commander и системы: #F0..#FF.
 WC_PHYS_COMMANDER_FIRST        EQU #F0
@@ -46,5 +50,7 @@ WC_PHYS_COMMANDER_END          EQU #100
         ASSERT WC_PHYS_WMF_META_PAGE < WC_PHYS_IMPROVED_END, метаданные WMF пересекли Commander
         ASSERT WC_PHYS_MEDIA_PAGE > WC_PHYS_WMF_META_PAGE, страница сверки карты пересекла WMF
         ASSERT WC_PHYS_MEDIA_PAGE < WC_PHYS_IMPROVED_END, страница сверки карты пересекла Commander
+        ASSERT WC_PHYS_SDGUARD_PAGE > WC_PHYS_MEDIA_PAGE, страница сверки SD-ZC пересекла страницу карты
+        ASSERT WC_PHYS_SDGUARD_PAGE < WC_PHYS_IMPROVED_END, страница сверки SD-ZC пересекла Commander
 
         ENDIF

@@ -79,6 +79,9 @@ FILEX_CHS_DIR:
         ASSERT $ == FILEX_CHS_DIR+FILEX_CHS_SMUC
         DW FILEX_CHS_SMUC_STREAM-#C000
 ; Claude - 2026-11-17 - end
+; Claude - 2026-12-08: SD-ZC со сверкой сектора перед обратной записью (DR2).
+        ASSERT $ == FILEX_CHS_DIR+FILEX_CHS_SDZC
+        DW FILEX_SDZC_GUARD_STREAM-#C000
         DS #C010-$,0
         ASSERT $ == #C010, изменился фиксированный вход FILEX
 
@@ -124,6 +127,19 @@ FILEX_OVERLAY_INSTALL:
         LD DE,EXT_OVERLAY_START
         LD BC,EXT_OVERLAY_LENGTH
         LDIR
+; Claude - 2026-12-08 - begin
+        ; Служебная страница сверки SD-ZC: образ с #C000 и установка (теги
+        ; пусты, таблицы CRC). До OVERLAY_STATE=1 вариант SD-ZC не
+        ; распаковывается, поэтому к первому его вызову страница готова.
+        LD A,WC_PHYS_SDGUARD_PAGE
+        LD BC,#13AF
+        OUT (C),A
+        LD HL,FILEX_SDZC_GUARD_PAGE-#4000
+        LD DE,#C000
+        LD BC,FILEX_SDZC_GUARD_PAGE_END-FILEX_SDZC_GUARD_PAGE
+        LDIR
+        CALL SDZC_GUARD_INIT
+; Claude - 2026-12-08 - end
         LD A,1
         JR .state
 .foreign:
@@ -155,6 +171,16 @@ FILEX_CHS_NEMO_STREAM:
 FILEX_CHS_SMUC_STREAM:
         INCBIN "../../../Build/driver-runtime/DIDESMUC_CHS.CPD"
 ; Claude - 2026-11-17 - end
+; Claude - 2026-12-08 - begin
+; SD-ZC со сверкой сектора перед обратной записью (source/DSDZC_GUARD.ASM):
+; поток распаковывает UNPACK_DRIVER ядра, образ страницы ставит установщик.
+FILEX_SDZC_GUARD_STREAM:
+        INCBIN "../../../Build/driver-runtime/DSDZC_GUARD.CPD"
+FILEX_SDZC_GUARD_PAGE:
+        INCBIN "../../../Build/driver-runtime/SDZC_GUARD_PAGE.bin"
+FILEX_SDZC_GUARD_PAGE_END:
+        ASSERT FILEX_SDZC_GUARD_PAGE_END-FILEX_SDZC_GUARD_PAGE <= #0300, образ страницы SD-ZC налез на теги
+; Claude - 2026-12-08 - end
 
 MAIN_RUNTIME_END:
         ASSERT MAIN_RUNTIME_END-#C000 <= #4000, FILEX вышел за одну страницу

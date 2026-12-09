@@ -1293,7 +1293,9 @@ ERR0    ; Вход: HL — адрес текста сообщения.
         PUSH HL:LD IX,ERWND:CALL PRWOW
         POP HL
 
-        LD DE,#0201:CALL TXTPR
+; Claude - 2026-12-08: TXTPR через ERR_TEXT (WCVLS) — отказ сверки SD-ZC
+; назван своим текстом, а не «UNKNOWN ERROR!!»; длина та же.
+        LD DE,#0201:CALL ERR_TEXT
 
         CALL USPO
         CALL NUSP

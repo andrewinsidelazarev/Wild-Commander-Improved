@@ -394,8 +394,28 @@ TXT10   DB #0E,"<0000 of 0000>",0
 TXTB    DB #0E,#09,"DELETE",0              ; заголовок диалога F8 и окна хода
 TXTD    DB #0E,"Delete "
 TXTD7   DB "     files/dirs?",0
-TXTE    DB 2,#0E
-        DB "Deleting is in Progress!",0
+; Claude - 2026-12-08 - begin
+; Прежний TXTE («Deleting is in Progress!», 27 байт) не используется с
+; 2026-09 (docs/01, окно хода F8); на его месте — выбор текста окна ошибки:
+; WCFX.ERR0 зовёт ERR_TEXT вместо TXTPR. Сверка SD-ZC отклонила запись
+; (SDZC_REFUSED≠0) — признак снимается; если окно пишет «UNKNOWN ERROR!!»,
+; вместо него — причина (TERCRC). Вход как у TXTPR: HL — текст, DE — место,
+; IX — окно; A и BC разрушаются (TXTPR их тоже не сохраняет).
+ERR_TEXT
+        LD A,(@WDOS_EXT.SDZC_REFUSED)
+        OR A
+        JP Z,TXTPR
+        XOR A
+        LD (@WDOS_EXT.SDZC_REFUSED),A
+        LD BC,TER2X
+        SBC HL,BC                               ; CF=0 после XOR A
+        ADD HL,BC                               ; HL прежний, Z — от SBC
+        JP NZ,TXTPR
+        LD HL,TERCRC
+        JP TXTPR
+        ASSERT $-ERR_TEXT <= 27, выбор текста ошибки длиннее прежнего TXTE
+        DS 27-($-ERR_TEXT),0
+; Claude - 2026-12-08 - end
 TXTF    DB #0E,#09,"Aborting",0
 TXTG    DB #0E,"Abort operation?",0
 
@@ -406,8 +426,19 @@ TXTL    DB #0E,"Plugin already exists!"
 
 TCT0    DB "Name:",0
 
-TER0    DB #0E,"Device Not Found!",0
-TER1    DB #0E,"FAT32 Not Found!",0
+; Claude - 2026-12-08 - begin
+; TER0/TER1 («Device Not Found!», «FAT32 Not Found!», 37 байт) не используются
+; — их заменила SERR (WCINI). На их месте — причина отказа сверки SD-ZC
+; (ERR_TEXT): 34 знака, в окне ERWND шириной 62 отступы поровну.
+TERCRC  DB #0E
+TERCRC_TEXT
+        DB "SD read CRC error: write cancelled"
+TERCRC_LEN EQU $-TERCRC_TEXT
+        DB 0
+        ASSERT (62-TERCRC_LEN)%2 == 0, текст отказа SD-ZC не по центру окна ошибки
+        ASSERT $-TERCRC <= 37, текст отказа SD-ZC длиннее прежних TER0/TER1
+        DS 37-($-TERCRC),0
+; Claude - 2026-12-08 - end
 
 TER2    DB #0E,"Not Enough Space!",0
 TER2A   DB #0E

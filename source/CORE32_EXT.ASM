@@ -1365,6 +1365,10 @@ UNPACK_DRIVER:
 ; держит DI), потом окно получает прежнюю страницу. До установки FILEX
 ; (поток wc.ini загрузочного устройства) — штатные драйверы. Выход: Z —
 ; распакован; NZ — нет (HL, DE прежние). Разрушает AF, BC.
+; Claude - 2026-12-08: оттуда же SD-ZC (DR2, оба слота) — вариант со сверкой
+; служебного сектора перед обратной записью (source/DSDZC_GUARD.ASM). Поток
+; сравнивается разностями: DR1 < DR2 < DR3 < DR4, CF после каждой — 0, пока
+; адрес не ниже вычтенного (до DR4 — DR3: CF=1, NZ).
 IDE_CHS_UNPACK:
         LD A,(OVERLAY_STATE)
         DEC A
@@ -1375,10 +1379,11 @@ IDE_CHS_UNPACK:
         SBC HL,BC
         LD A,FILEX_CHS_NEMO
         JR Z,.found
-        POP HL
-        PUSH HL
-        LD BC,DRIVERS_E8+@WDOS.DR4-@WDOS.DR1
-        OR A
+        LD BC,@WDOS.DR2-@WDOS.DR1
+        SBC HL,BC
+        LD A,FILEX_CHS_SDZC
+        JR Z,.found
+        LD BC,@WDOS.DR4-@WDOS.DR2
         SBC HL,BC
         LD A,FILEX_CHS_SMUC
         JR Z,.found
@@ -2135,6 +2140,13 @@ ZCG_PROBE:
 ; Claude - 2026-10-11 - end
 OUTER_PAGE:     DB 0                    ; страница окна #C000 внешнего вызова
 OUTER_IFF:      DB 0                    ; ≠0 — прерывания у него разрешены
+; Claude - 2026-12-08 - begin
+; Признак отказа сверки SD-ZC (SDZC_REFUSED, CORE32_EXT_API) — последний байт
+; блока перед кодом WMF #11; ставит вариант DSDZC_GUARD, снимает окно ошибки.
+        ASSERT $ <= SDZC_REFUSED, резидентный блок дошёл до признака отказа SD-ZC
+        DS SDZC_REFUSED-$,0
+        DB 0
+; Claude - 2026-12-08 - end
 RESIDENT_END:
         ASSERT RESIDENT_END <= @WMF_RUNTIME_BASE, резидент CORE32 пересёк обработчик WMF
         ENT
