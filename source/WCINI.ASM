@@ -1065,14 +1065,18 @@ IVDn    DB "none    "
 PLresJP PUSH BC:CALL MNG8_PL
         POP BC:JP (HL)
         DS 2
-PLresCL LD (REScall+1),HL
+; Шлюз работает из копии в PLresAD (#6020): адрес и страница пишутся в неё.
+; Шаблон лежит в окне #8000, где в момент вызова стоит страница плагина.
+; Возвращается абсолютная страница из PG8, поэтому MNG8, а не MNG8_PL.
+; (Исправление из WC 1.11 rc1 KOSHI: «не работал резидент вызова».)
+PLresCL LD (PLresAD+REScall-PLresJP+1),HL
         LD HL,(PG8)
         PUSH BC:CALL MNG8_PL
         POP BC
-        LD A,L,(REScPG+1),A
+        LD A,L,(PLresAD+REScPG-PLresJP+1),A
 REScall CALL 0
 REScPG  LD A,0
-        PUSH BC:CALL MNG8_PL
+        PUSH BC:CALL @WCVW.MNG8
         POP BC
         RET
 
