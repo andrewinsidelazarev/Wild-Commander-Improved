@@ -362,14 +362,22 @@ void avi_hud_build()
     avi_time(scr_w - 44, hud_total);
     // Куда идёт звук. PCM8 без GS — номер этапа, на котором не загрузился
     // его драйвер (gs_stage: 1 — карты нет, 2..5 — ответ ПЗУ или драйвера).
+    // Узкий экран (640: режимы 0..2 и 10): полная подсказка шрифтом 26 —
+    // 408 точек, до текущего времени слева ~11. Там подсказка короткая
+    // (236), а метка звука — в строке времени, слева от длительности.
     if (avi_pcm_rate)
     {
-      ft_Text(scr_w - 36, hud_ty + 18, 26, FT_OPT_RIGHTX, pcm_gs ? "GS" : "FT812 GS");
-      if (!pcm_gs) ft_Number(scr_w - 32, hud_ty + 18, 26, 0, ft_state >> 2 & 7);
+      u16 x = scr_w < 800 ? scr_w - 68 : scr_w - 36;
+      u16 y = scr_w < 800 ? hud_ty : hud_ty + 18;
+      ft_Text(x, y, 26, FT_OPT_RIGHTX, pcm_gs ? "GS" : "FT812 GS");
+      if (!pcm_gs) ft_Number(x + 4, y, 26, 0, ft_state >> 2 & 7);
     }
     ft_Text(scr_w >> 1, hud_ty, 26, FT_OPT_CENTERX,
-            avi_paused ? "Paused: Space play | Left/Right seek | Enter list | Esc exit" :
-                         "Space pause | Left/Right seek | Home restart | Enter list | Esc exit");
+            scr_w < 800 ?
+              (avi_paused ? "Paused: Space | Left/Right | Enter | Esc" :
+                            "Space | Left/Right | Home | Enter | Esc") :
+              (avi_paused ? "Paused: Space play | Left/Right seek | Enter list | Esc exit" :
+                            "Space pause | Left/Right seek | Home restart | Enter list | Esc exit"));
   }
   ft_Display(); ft_ccmd(FT_CCMD_SWAP);
   hud_len = ft_ccmdp << 2;
