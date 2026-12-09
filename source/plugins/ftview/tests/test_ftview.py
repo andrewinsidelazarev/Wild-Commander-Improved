@@ -715,8 +715,10 @@ class ModeTests(unittest.TestCase):
 
     def test_list_window_fits_the_screen(self):
         # 1024×768 — прежнее окно 96..928 × 56..712, 17 строк; меньше — с полями.
+        # Выше 768 окно не растёт (буфер команд — на 17 строк), а стоит посередине.
         for screen,want in (((1024,768),(96,928,56,712,17)),((800,600),(24,776,24,576,13)),
-                            ((640,480),(24,616,24,456,10))):
+                            ((640,480),(24,616,24,456,10)),((640,1024),(24,616,184,840,17)),
+                            ((800,748),(24,776,46,702,17)),((1024,938),(96,928,141,797,17))):
             with self.subTest(screen=screen):
                 m=Machine(bank='list',screen=screen)
                 m.call('_list_geom')
@@ -909,7 +911,8 @@ class PCMTests(unittest.TestCase):
 
     def test_bank_switch_copies_context_via_stack(self):
         m=Machine(bank='image')
-        context=struct.pack('<HHHIBB',0x5D00,0xCAFE,0xABCD,0x0123FF01,4,0)
+        # Весь кадр #BFE0..#BFF1: и признаки GS / VDAC2, и экран режима.
+        context=struct.pack('<HHHIBBBBHH',0x5D00,0xCAFE,0xABCD,0x0123FF01,4,0,1,0xA1,800,600)
         m.cpu.set_memory_block(0xBFE0,context)
         m.cpu.set_memory_block(0x5D00,b'\x00\x70')
         m.cpu.sp=0x5C00;m.cpu.pc=m.s['_wc_video_bank']
@@ -921,7 +924,7 @@ class PCMTests(unittest.TestCase):
             if m.bank=='video' and m.cpu.pc==entry:break
             if m.cpu.pc==0x6006:m.api()
         else:self.fail('Video bank entry not reached')
-        self.assertEqual(bytes(m.cpu.memory[0xBFE0:0xBFEC]),context)
+        self.assertEqual(bytes(m.cpu.memory[0xBFE0:0xBFF2]),context)
         self.assertEqual(m.cpu.sp,0x5D00)
         self.assertEqual(bytes(m.cpu.memory[0x5D00:0x5D02]),b'\x00\x70')
         self.assertEqual(m.cpu.memory[0x6002],0x92)
