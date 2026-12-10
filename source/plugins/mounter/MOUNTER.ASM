@@ -10,6 +10,12 @@
 ; ниже собирается побайтно в его MOUNTER.WMF 1.65 (karabas-wc recovered/mounter-1.65).
 ; emu_rw.ccb его исходника — vdos_sjasmplus/emu.bin (vDOS Alex Rider с записью
 ; в образы по RS-232).
+; Правки для WC Improved:
+; - заголовок #10 (у KOSHI #12: вызов из меню F2 его WC 1.11);
+; - номера носителей (+29 описателя файла) прежние, как в 1.61 и в WC Improved:
+;   0 IDEnemoMaster, 1 SD(ZC), 2 SD(NGS), 5 IDEnemoSlave, 6 SD2(ZC). В 1.64 KOSHI
+;   перенумеровал их под свой WC 1.11 (0 SD(ZC), 1 Nemo Master, 2 Nemo Slave, 5 SD2);
+; - страницы RAM-диска из PHYSICAL_MEMORY_MAP.ASM.
 ; Образ файла (42482 байта от #6000) больше 64K, поэтому в 64K устройства он
 ; лежит с 0: заголовок ORG 0 / DISP #6000, код ORG #200 / DISP #8000, блоки
 ; QC / vDOS / MN3 по смещениям в файле. SAVEBIN пишет MOUNTER.WMF в текущий
@@ -42,8 +48,12 @@ NVRAMRW EQU #BFF7 ;reg read/write
 NVh10 EQU #10
 NV29AF EQU #B0
 ;-------
-RAMD EQU #C0
-RAMDE EQU #C0+#28
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+        INCLUDE "../../PHYSICAL_MEMORY_MAP.ASM"
+RAMD EQU WC_PHYS_MOUNTER_FIRST
+RAMDE EQU WC_PHYS_MOUNTER_END
+        ASSERT RAMDE-RAMD == #28, RAM-диск Mounter должен занимать 40 страниц
+; Андрей Карпов (andykarpov) - 2026-12-10 - end
 ;-------
 MDLn2 EQU #C000
 DRV_OFF EQU 8
@@ -65,7 +75,7 @@ DRV_D_FNAME EQU MDLn2+NAMEOFF+48
 ;HEADER:
         DS 16
         DB "WildCommanderMDL" ;    Header
-        DB #12 ;                  Version
+        DB #10 ;                  Version (KOSHI #12)
         DB 0 ;                       Type
         DB 4 ; Pages
         DB 0 ; Page to #8000
@@ -790,17 +800,21 @@ CHECK LD C,(IX+29)
         LD A,(HL) : LD (MCZ),A
         LD A,C
 
-;0 - SD(ZC)
-;1 - IDEnemoMaster
-;2 - IDEnemoSlave
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+; номера носителей WC Improved (у KOSHI 1.64: 0 SD(ZC), 1 / 2 Nemo, 5 SD2(ZC))
+;0 - IDEnemoMaster
+;1 - SD(ZC)
+;2 - SD(NGS)
 ;3 - IDEsmucMaster
 ;4 - IDEsmucSlave
-;5 - SD2(ZC)
+;5 - IDEnemoSlave
+;6 - SD2(ZC)
 
         CP 0 : RET Z
         CP 1 : RET Z
-        CP 2 : RET Z
         CP 5 : RET Z
+        CP 6 : RET Z
+; Андрей Карпов (andykarpov) - 2026-12-10 - end
 
         LD IX,ERWND : CALL PRWOW
         LD HL,TE01 : LD DE,#0101 : CALL TXTPR
@@ -969,13 +983,16 @@ ZITZ DB %11111110
         DB %11111011
         DB %11110111
 ;-------
-CHE DB 3 ;0-SD1zc
-        DB 1 ;1-NemoMaster
-        DB 2 ;2-NemoSlave
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+CHE DB 1 ;0-NemoMaster
+        DB 3 ;1-SD1zc
+        NOP ;2-SDngs
         NOP ;3-SmucMaster
         NOP ;4-SmucSlave
-        DB 8 ;5-SD2zc
-        DS 6
+        DB 2 ;5-NemoSlave
+        DB 8 ;6-SD2zc
+        DS 5
+; Андрей Карпов (andykarpov) - 2026-12-10 - end
 ;-------
 TXT0 DB #E,9,"Mount TRD to:",0
 TXT1 DB #E,9,"Mount RS232 to:",0

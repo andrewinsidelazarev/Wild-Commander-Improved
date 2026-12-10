@@ -834,6 +834,33 @@ if (-not (Test-Path -LiteralPath $FileCrOutput -PathType Leaf)) {
 }
 # Claude - 2026-12-06 - end
 
+# Андрей Карпов (andykarpov) - 2026-12-10 - begin
+# MOUNTER собирается из исходника KOSHI (переведён в синтаксис sjasmplus,
+# правки 1.65 восстановлены по его бинарнику); без правок Improved он даёт
+# побайтно его MOUNTER.WMF 1.65. Тест сверяет заголовок, блоки файла, правки
+# 1.65 и номера носителей, исполняя CHECK. Образ пишет SAVEBIN в текущий
+# каталог, поэтому сборка идёт из Build.
+$MounterProject = Join-Path $ProjectRoot 'source\plugins\mounter'
+$MounterOutput = Join-Path $BuildDir 'MOUNTER.WMF'
+Remove-Item -LiteralPath $MounterOutput, (Join-Path $BuildDir 'MOUNTER.sym'),
+    (Join-Path $BuildDir 'MOUNTER.lst') -Force -ErrorAction SilentlyContinue
+Push-Location -LiteralPath (Join-Path $ProjectRootAlias 'Build')
+try {
+    & $SjasmPlus '--nologo' '--msg=err' `
+        "--sym=$ProjectRootAscii/Build/MOUNTER.sym" `
+        "--lst=$ProjectRootAscii/Build/MOUNTER.lst" `
+        "$ProjectRootAscii/source/plugins/mounter/MOUNTER.ASM"
+} finally {
+    Pop-Location
+}
+if ($LASTEXITCODE -ne 0) { throw 'MOUNTER assembly failed.' }
+if (-not (Test-Path -LiteralPath $MounterOutput -PathType Leaf)) {
+    throw 'MOUNTER.WMF was not created.'
+}
+& python (Join-Path $MounterProject 'tests\test_mounter.py') --out $BuildDir
+if ($LASTEXITCODE -ne 0) { throw 'MOUNTER tests failed.' }
+# Андрей Карпов (andykarpov) - 2026-12-10 - end
+
 # Codex - 2026-07-16 - begin
 $MainSourceAscii = "$ProjectRootAscii/source/BOOT.ASM"
 $PayloadAscii = "$ProjectRootAscii/Build/boot.payload.bin"
@@ -1174,6 +1201,7 @@ $TxtEditRuntime = Join-Path $ExeDir 'WC\TXTEDIT.WMF'
 [IO.File]::Copy($VideoPlOutput, (Join-Path $ExeDir 'WC\VIDEO_PL.WMF'), $true)
 [IO.File]::Copy($VideoPlOutput, (Join-Path $VideoPlProject 'video_pl.wmf'), $true)
 [IO.File]::Copy($FileCrOutput, (Join-Path $ExeDir 'WC\FILE_CR.WMF'), $true)
+[IO.File]::Copy($MounterOutput, (Join-Path $ExeDir 'WC\MOUNTER.WMF'), $true)
 [IO.File]::Copy($TxtHexOutput, (Join-Path $ExeDir 'WC\TXTVIEW.WMF'), $true)
 [IO.File]::Copy($TxtHexVdac2Output, (Join-Path $ExeDir 'WC\TXTVIEW2.WMF'), $true)
 [IO.File]::Copy((Join-Path $TxtHexVdac2Project 'fonts\OFL.txt'),
@@ -1306,7 +1334,7 @@ if ($HashExitCode -ne 0) {
         'WC/TXTVIEW2.WMF', 'WC/TXTVIEW2.LIC', 'WC/UNZIP.WMF',
         'WC/CHKDSK.WMF', 'WC/FTVIEW.WMF', 'WC/VIDEO_PL.WMF', 'WC/PLM.WMF', 'WC/SETUP.WMF',
         'WC/FDI2FDD.WMF', 'WC/FORMAT.WMF', 'WC/FIND.WMF', 'WC/MENU.WMF', 'WC/FILE_CR.WMF',
-        'WC/wc.ini'
+        'WC/MOUNTER.WMF', 'WC/wc.ini'
     )
     $MismatchPaths = @($Mismatches | ForEach-Object { $_.path })
     $Unexpected = @($MismatchPaths | Where-Object { $ExpectedMismatchPaths -inotcontains $_ })
@@ -1336,7 +1364,7 @@ if ($HashExitCode -ne 0) {
             throw "Unexpected audit status for $($Mismatch.path): $($Mismatch.status)"
         }
     }
-    Write-Warning 'boot.$C, FILEX, TXTEDIT, TXTVIEW (renamed from RE), TXTVIEW2 with font license, UNZIP, CHKDSK, FTVIEW, VIDEO_PL, PLM plugin manager, SETUP settings plugin, FDI2FDD floppy writer, FORMAT disk formatter, FIND file search, MENU F2 menu with its editor, FILE_CR without the F2 menu, runtime config and Improved history intentionally differ from the reference; all other runtime files match.'
+    Write-Warning 'boot.$C, FILEX, TXTEDIT, TXTVIEW (renamed from RE), TXTVIEW2 with font license, UNZIP, CHKDSK, FTVIEW, VIDEO_PL, PLM plugin manager, SETUP settings plugin, FDI2FDD floppy writer, FORMAT disk formatter, FIND file search, MENU F2 menu with its editor, FILE_CR without the F2 menu, MOUNTER 1.65, runtime config and Improved history intentionally differ from the reference; all other runtime files match.'
     # Ожидаемые отличия уже строго проверены. Не оставлять код 1
     # verify_hashes.py в $LASTEXITCODE: вызывающий автономный цикл иначе
     # ошибочно принимает успешно завершённую сборку за провал.
