@@ -326,6 +326,23 @@ class Machine:
             raise AssertionError(('Unexpected WC API',m.a))
         self.ret()
 
+    def inline_reserved(self):
+        """Байты команды, которая ещё принимает свои данные из FIFO.
+
+        Пока CMD_LOADIMAGE (слово, адрес, опции) или CMD_INFLATE (слово,
+        адрес) читает сжатые данные следом за собой, чип не освобождает её
+        слова: REG_CMDB_SPACE не бывает больше 0xFFC минус их длина (на
+        FT812 платы — 0xFF0 при LOADIMAGE). Команда кончается, когда за ней
+        пришёл весь файл (с точностью до заголовка DXP и выравнивания).
+        """
+        stream=b''.join(d for a,d in self.writes if a==0x302578)
+        for word,size in ((0xFFFFFF24,12),(0xFFFFFF22,8)):
+            at=-1
+            for i in range(len(stream)-4,-1,-4):
+                if stream[i:i+4]==struct.pack('<I',word):at=i;break
+            if at>=0 and len(stream)-at-size<len(self.data)-64:return size
+        return 0
+
     def stub(self,name):
         m=self.cpu
         if name=='_ft_write':
@@ -382,6 +399,7 @@ class Machine:
                 value=self.space
                 if self.space==0xFFC and self.native_playing and len(self.media)<len(self.data):
                     value=0xFF4
+                elif self.space==0xFFC:value-=self.inline_reserved()
             elif reg==0x309014:value=self.media_read
             else:value=0
             m.hl=value&0xFFFF
