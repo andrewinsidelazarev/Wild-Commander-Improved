@@ -1,10 +1,15 @@
-;TR-DOS MOUNTER v1.64
+;TR-DOS MOUNTER v1.65
 ;(C) KOSHI/MGN 2026
 ; Андрей Карпов (andykarpov) - 2026-12-10 - begin
-; TR-DOS Mounter 1.64 KOSHI (zx-evo 4cd2b81, plugins/mounter), переведённый в
-; синтаксис sjasmplus (karabas-wc tools/koshi2sjasm.py). Собирается побайтно в
-; его MOUNTER.WMF 1.64. emu_rw.ccb его исходника — vdos_sjasmplus/emu.bin (vDOS
-; Alex Rider с записью в образы по RS-232).
+; TR-DOS Mounter 1.65 KOSHI. Исходник 1.64 (zx-evo 4cd2b81, plugins/mounter),
+; переведённый в синтаксис sjasmplus (karabas-wc tools/koshi2sjasm.py), с
+; правками 1.65, восстановленными по его бинарнику (zx-evo 19c128b, исходник не
+; опубликован; отмечены "1.65"): QC 3.20 (QC320.CCB взят из бинарника), QC в
+; странице 7 при 128K и #1F иначе, смонтированный дисковод ещё и в ячейке NVRAM
+; #15 (+ #16 = 1): QC выбирает его при первом запуске после включения. Без правок
+; ниже собирается побайтно в его MOUNTER.WMF 1.65 (karabas-wc recovered/mounter-1.65).
+; emu_rw.ccb его исходника — vdos_sjasmplus/emu.bin (vDOS Alex Rider с записью
+; в образы по RS-232).
 ; Образ файла (42482 байта от #6000) больше 64K, поэтому в 64K устройства он
 ; лежит с 0: заголовок ORG 0 / DISP #6000, код ORG #200 / DISP #8000, блоки
 ; QC / vDOS / MN3 по смещениям в файле. SAVEBIN пишет MOUNTER.WMF в текущий
@@ -84,7 +89,7 @@ DRV_D_FNAME EQU MDLn2+NAMEOFF+48
 ;-------
         DW #0000,#0010 ; MAX SIZE
 ;-------
-        DB "TR-DOS Mounter v1.64            "
+        DB "TR-DOS Mounter v1.65            "
 ;-------
         DB 3 ;    3 - by EXT or From menu
 ;-------
@@ -314,12 +319,21 @@ RBAS128 CALL USPO
         JP RESDNT+RESID2-RESIDE
 
 BOOTINIT LD A,3 : CALL MNGC_PL
-        DI : LD BC,PW0 : LD A,7 : OUT (C),A
+        DI
+        ; 1.65: QC goes to RAM page 7 with 128K, page #1F otherwise
+        LD A,(SMEM) : DEC A : LD A,7 : JR Z,$+4 : LD A,#1F
+        LD BC,PW0 : OUT (C),A
         LD HL,#C000 : LD DE,#0000 : LD BC,#4000 : LDIR
 
         LD BC,NVRAMRS : LD A,NVh10 : OUT (C),A
         LD A,(CUZ) : DEC A : AND %11
         LD B,0+((NVRAMRW)>>8&255) : OUT (C),A
+        ; 1.65: the drive to registers #15 too, #16 = 1 (QC 3.20 selects the
+        ; mounted drive at its first start after power on)
+        LD B,0+((NVRAMRS)>>8&255) : LD E,#15 : OUT (C),E
+        LD B,0+((NVRAMRW)>>8&255) : OUT (C),A
+        LD B,0+((NVRAMRS)>>8&255) : LD A,#16 : OUT (C),A
+        LD B,0+((NVRAMRW)>>8&255) : LD A,1 : OUT (C),A
         RET
 
 RINIT EI : HALT : DI
@@ -366,7 +380,7 @@ RESID2 LD BC,PW2 : LD A,2 : OUT (C),A
         JP 0
 RESID3 LD BC,PW2 : LD A,2 : OUT (C),A
         LD BC,PW3 : XOR A : OUT (C),A
-        LD BC,#7FFD : LD A,7 : OUT (C),A
+        LD BC,#7FFD : LD A,#D7 : OUT (C),A ; 1.65: was 7 (page #1F in 512K, 7 in 128K)
         JP #C000
 ERESIDE
 ;---------------------------------------
@@ -1023,7 +1037,7 @@ EMU EQU #0200+(BLKZ*512) ; смещение в файле (было #6200)
 EMU2 EQU EMU+#4000
 ;---------------------------------------
         ENT : ORG EMU
-        INCBIN "QC311.CCB"
+        INCBIN "QC320.CCB" ; 1.65: QC 3.20, taken from his binary
 ;---------------------------------------
         ORG EMU2
         INCBIN "vdos_sjasmplus/emu.bin" ; emu_rw.ccb KOSHI
