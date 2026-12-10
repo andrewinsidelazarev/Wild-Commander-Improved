@@ -639,8 +639,9 @@ if (-not (Test-Path -LiteralPath $UnzipOutput -PathType Leaf)) {
 }
 
 # Андрей Карпов (andykarpov) - 2026-12-10 - begin
-# WPLAYER 1.89 собирается из исходника KOSHI (переведён в синтаксис sjasmplus;
-# без правок Improved он даёт побайтно WPLAYER.WMF 1.89 KOSHI). Блоки кода
+# WPLAYER 1.91 собирается из исходника KOSHI 1.89 (переведён в синтаксис
+# sjasmplus) с правками 1.91, восстановленными по его бинарнику; без правок
+# Improved он даёт побайтно WPLAYER.WMF 1.91 KOSHI. Блоки кода
 # лежат в файле по адресам ORG: образ пишет SAVEBIN в текущий каталог, поэтому
 # сборка идёт из Build. Тест сверяет заголовок, блоки плееров с прежним 1.81 и
 # вызовы WC с таблицей API в #6026 и без неё.
@@ -1361,7 +1362,7 @@ if ($HashExitCode -ne 0) {
             throw "Unexpected audit status for $($Mismatch.path): $($Mismatch.status)"
         }
     }
-    Write-Warning 'boot.$C, FILEX, TXTEDIT, TXTVIEW (renamed from RE), TXTVIEW2 with font license, UNZIP, CHKDSK, FTVIEW, VIDEO_PL, PLM plugin manager, SETUP settings plugin, FDI2FDD floppy writer, FORMAT disk formatter, FIND file search, MENU F2 menu with its editor, FILE_CR without the F2 menu, WPLAYER 1.89 from source, runtime config and Improved history intentionally differ from the reference; all other runtime files match.'
+    Write-Warning 'boot.$C, FILEX, TXTEDIT, TXTVIEW (renamed from RE), TXTVIEW2 with font license, UNZIP, CHKDSK, FTVIEW, VIDEO_PL, PLM plugin manager, SETUP settings plugin, FDI2FDD floppy writer, FORMAT disk formatter, FIND file search, MENU F2 menu with its editor, FILE_CR without the F2 menu, WPLAYER 1.91 from source, runtime config and Improved history intentionally differ from the reference; all other runtime files match.'
     # Ожидаемые отличия уже строго проверены. Не оставлять код 1
     # verify_hashes.py в $LASTEXITCODE: вызывающий автономный цикл иначе
     # ошибочно принимает успешно завершённую сборку за провал.

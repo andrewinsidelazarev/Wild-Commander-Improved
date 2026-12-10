@@ -1,10 +1,10 @@
-"""WPLAYER 1.89 (исходник KOSHI) в WC Improved.
+"""WPLAYER 1.91 (исходник KOSHI 1.89 с правками 1.91 по его бинарнику) в WC Improved.
 
 - Заголовок: формат #10, 4 страницы, блоки код / плееры 1 / плееры 2 / резидент.
 - Блоки плееров (PLAYERZ7, PLAYERS9) побайтно те же, что в поставлявшемся
   WPLAYER.WMF 1.81: звук модулей не меняется.
 - DECODEx: при таблице API в #6026 (WC 1.11 KOSHI, Improved с API 82) вызовы
-  PRSRW / PRIAT / CURSOR / MNGCVPL идут прямо в процедуры WC, иначе — через
+  PRSRW / PRIAT / CURSOR / TMRKDFL / MNGCVPL идут прямо в процедуры WC, иначе — через
   обёртки #6006.
 
     test_wplayer.py --out Build      (WPLAYER.WMF и WPLAYER.sym сборки)
@@ -69,15 +69,15 @@ class WPlayer(unittest.TestCase):
         s = self.sym
         w = lambda a: cpu.memory[a] | cpu.memory[a + 1] << 8
         return (w(s['PRSRWx'] + 1), w(s['PRIATx'] + 1), w(s['CURSORx']),
-                w(s['MNGCVPLx']), w(s['MNGCVPLx2']))
+                w(s['TMRKDFLx']), w(s['MNGCVPLx']), w(s['MNGCVPLx2']))
 
     def test_decode_with_table(self):
-        self.assertEqual(self.decode(0x6FEF), (0x7003, 0x7004, 0x7006, 0x7041, 0x7041))
+        self.assertEqual(self.decode(0x6FEF), (0x7003, 0x7004, 0x7006, 0x7036, 0x7041, 0x7041))
 
     def test_decode_without_table(self):
         s = self.sym
         self.assertEqual(self.decode(0), (s['PRSRWw'], s['PRIATw'], s['CURSORw'],
-                                          s['MNGCVPLw'], s['MNGCVPLw']))
+                                          s['TMRKDFLw'], s['MNGCVPLw'], s['MNGCVPLw']))
 
     def test_wrappers(self):
         """Обёртки зовут #6006 с номером функции; параметр в A' (PRIAT, MNGCVPL)."""
@@ -87,6 +87,7 @@ class WPlayer(unittest.TestCase):
         self.assertEqual(code(s['PRIATw'], 6), bytes((0x08, 0x3E, 4, 0xC3, 0x06, 0x60)))
         self.assertEqual(code(s['CURSORw'], 5), bytes((0x3E, 6, 0xC3, 0x06, 0x60)))
         self.assertEqual(code(s['MNGCVPLw'], 6), bytes((0x08, 0x3E, 65, 0xC3, 0x06, 0x60)))
+        self.assertEqual(code(s['TMRKDFLw'], 5), bytes((0x3E, 54, 0xC3, 0x06, 0x60)))
 
 
 if __name__ == '__main__':

@@ -4,11 +4,18 @@
 ;source for wild commander ASM compiler v1.1;
 ;-------------------------------------------;
 ; Андрей Карпов (andykarpov) - 2026-12-10 - begin
-; Исходник WPLAYER 1.89 KOSHI (zx-evo 9ce7544, plugins/wild_player), переведённый
-; в синтаксис sjasmplus (karabas-wc tools/koshi2sjasm.py). Без правок ниже он
-; собирается побайтно в WPLAYER.WMF 1.89 KOSHI. Правки для WC Improved:
-; - заголовок #10 вместо #11 (#11 KOSHI = #10 + байт флагов +63, здесь 0; #11
-;   Improved — другой формат, WMF_FORMAT.ASM);
+; WPLAYER 1.91 KOSHI. Исходник 1.89 (zx-evo 9ce7544, plugins/wild_player),
+; переведённый в синтаксис sjasmplus (karabas-wc tools/koshi2sjasm.py), с
+; правками 1.91, восстановленными по его бинарнику (исходник 1.91 не
+; опубликован; метки и комментарии нового кода наши): буфер модуля чистится за
+; концом файла, вызов API 54 напрямую, «N/всего» в заголовке плей листа, поиск
+; PT3/VTX до #1000 (файлы больше 20 КБ), вторая сигнатура SAA, детект PT2, STP
+; без сигнатуры, STC, PT1 и ASC по указателям заголовка, 16-битный RND
+; (перемешивание длинных списков). Без правок ниже он собирается побайтно в
+; WPLAYER.WMF 1.91 KOSHI (karabas-wc recovered/wplayer-1.91). Правки для WC
+; Improved:
+; - заголовок #10 вместо #12 (#11 и #12 KOSHI = #10 + байт флагов +63, здесь 0;
+;   #11 Improved — другой формат, WMF_FORMAT.ASM);
 ; - адреса процедур из таблицы API (#6026) берутся, только если она там есть;
 ;   иначе вызовы идут через #6006, как в 1.81;
 ; - выравнивание "DS 256-0+(($)&255)" его компилятора = DS 256-(($)&255).
@@ -19,7 +26,7 @@
         DEVICE NOSLOT64K
 ; Андрей Карпов (andykarpov) - 2026-12-10 - end
 vWPa EQU "1."
-vWPb EQU "89"
+vWPb EQU "91"
 ;-------
 HEADER EQU #0000
 MAINCOD EQU #0200
@@ -58,7 +65,7 @@ PLHDRS EQU 5 ; Play List Headers
 ;-------
         DS 16
         DB "WildCommanderMDL" ;    Header
-        DB #10 ;                  Version (Improved; KOSHI #11)
+        DB #10 ;                  Version (Improved; KOSHI #12)
         DB 0
         DB 4 ; Pages to store
         DB 0 ; Page to #8000 at Start
@@ -263,6 +270,8 @@ NEW CALL NP6 : CALL NP06
 NORMIS LD B,16+32 : LD HL,LOBU : CALL LOAD512
         LD B,32 : CALL LOAD512
 
+        LD HL,#6000 : LD DE,(DADE) : OR A : SBC HL,DE : JR C,SIMRON : JR Z,SIMRON ;1.91: clear the buffer after the file
+        LD B,H : LD C,L : LD HL,#0001 : LD DE,#0000 : LD (HL),0 : LDDR
 SIMRON LD A,(DETKA) : OR A : CALL NZ,TFMDET
 
         CALL ZAPUMZ
@@ -454,7 +463,10 @@ DECODEx LD HL,(FUX)
         INC HL : INC HL ;5
         LD E,(HL) : INC HL
         LD D,(HL) : INC HL : LD (CURSORx),DE ;6
-        LD DE,(65-7)*2 : ADD HL,DE
+        LD DE,(54-7)*2 : ADD HL,DE
+        LD E,(HL) : INC HL
+        LD D,(HL) : INC HL : LD (TMRKDFLx),DE ;54
+        LD DE,(65-55)*2 : ADD HL,DE
         LD E,(HL) : INC HL
         LD D,(HL) : INC HL : LD (MNGCVPLx),DE : LD (MNGCVPLx2),DE ;65
         RET
@@ -515,7 +527,34 @@ PLSHOW ;Print/refresh PL window
 
         LD L,(IX+22) : LD H,(IX+23) ;globY
         LD B,(IX+5) : DEC B : LD (IX+13),B ;windowH-1=curMAX=rowCount
+        PUSH HL
 LSH PUSH HL : PUSH BC : CALL PRLIN : POP BC : POP HL : INC HL : DJNZ LSH
+        POP HL
+        LD C,(IX+12) : ADD HL,BC ;globY+cursor = current entry
+        LD BC,PLNUM : PUSH BC
+        CALL DECOUT
+        LD A,"/" : LD (BC),A : INC BC
+        LD HL,(PLcount) : CALL DECOUT
+        LD HL,PLNUM+11 : XOR A : SBC HL,BC : JR Z,PLNUMp
+PLNUMf LD (BC),A : INC BC : DEC L : JR NZ,PLNUMf
+PLNUMp POP HL
+        LD DE,#000C : LD BC,10 : CALL PRSRWx ;"N/count" in the title
+        RET
+DECOUT ;HL - number to (BC), no leading zeros
+        LD A,#C8 : LD (DECz),A ;RET Z
+        LD DE,10000 : CALL DECdig
+        LD DE,1000 : CALL DECdig
+        LD DE,100 : CALL DECdig
+        LD DE,10 : CALL DECdig
+        LD A,L : CALL DECput
+        RET
+DECdig LD A,#FF
+DECdl INC A : OR A : SBC HL,DE : JR NC,DECdl
+        ADD HL,DE
+        OR A
+DECz RET Z
+DECput ADD A,"0" : LD (BC),A : INC BC
+        XOR A : LD (DECz),A ;NOP
         RET
 ;-------
 PRLIN ;Print Line
@@ -632,7 +671,7 @@ MGENPL CALL PLINI
         JR PLEND
 
 X LD HL,0
-        INC HL : LD A,H : CP 8 : RET NC
+        INC HL : LD A,H : CP 16 : RET NC
         LD (X+1),HL : SET 7,H
         LD DE,SECBU : CALL TMRKDFL : RET NZ
         LD HL,SECBU : CALL GENLN
@@ -1101,8 +1140,8 @@ TFDFLL LD A,(HL) : OR A : JR Z,$+3 : INC HL
 TRY2B LD HL,LOBU : LD DE,ETFO ;          SAA
         CALL ZATA : JR NZ,TRY2C
 
-        LD HL,(OTN+1) : DEC HL
-        LD DE,0-10 : ADD HL,DE
+ETFOk LD HL,(OTN+1)
+        LD DE,0-11 : ADD HL,DE
         LD DE,LOBU : LD BC,#4000
         LDIR
 
@@ -1117,7 +1156,8 @@ TRY2B LD HL,LOBU : LD DE,ETFO ;          SAA
         CALL SAAON
         JP LUZZ
 
-TRY2C LD HL,LOBU+8 : LD DE,PSMFO ;       PSM
+TRY2C LD HL,LOBU : LD DE,ETFO2 : CALL ZATA : JR Z,ETFOk ;SAA, 2nd signature
+        LD HL,LOBU+8 : LD DE,PSMFO ;       PSM
         CALL SRHMZ : JR NZ,TRY2A
 
         LD HL,(LOBU) : LD BC,LOBU : ADD HL,BC
@@ -1132,86 +1172,15 @@ PSMGO LD A,64 : SUB B : LD (PBSTP+1),A
         CALL GETPL2
         JP LUZZ
 ;-------
-TRY2A LD IX,LOBU ;                  STC
-        LD A,(IX+#00) : CP #CD : JR NZ,AST
-        LD A,(IX+#01) : CP #52 : JR NZ,AST
-        LD A,(IX+#02) : CP #00 : JR NZ,AST
-        LD DE,#06E9
-        JR STwPL
-AST LD A,(IX+#00) : CP #21 : JR NZ,BST
-        LD A,(IX+#03) : CP #C3 : JR NZ,BST
-        LD A,(IX+#06) : CP #C3 : JR NZ,BST
-        LD A,(IX+#0A) : CP #7E : JR NZ,BST
-        LD DE,#043C
-STwPL ADD IX,DE
-
-BST LD A,(IX) : OR A : JP Z,TRY3 : CP 24 : JP NC,TRY3 ;Delay
-
-        LD A,(IX+6) : CP #28 : JP NC,TRY3 ;Positions[
-        LD A,(IX+4) : CP #20 : JP NC,TRY3 ;Ornaments[
-        LD A,(IX+2) : CP #10 : JP NC,TRY3 ;Patterns[
-
-        PUSH IX
-        POP HL
-        LD DE,7 : ADD HL,DE
-        LD B,18
-SFT LD A,(HL) ;"SONG BY ST COMPILE"
-        CP #18 : INC HL : JR C,MRK
-        CP #20 : JP C,TRY3
-        CP #80 : JP NC,TRY3
-MRK DJNZ SFT
-;+25(2) - module size
-;+27 samples 1-16 (99*X)
-KSA CALL DETPT2 : JP Z,TRY3
-
-        PUSH IX
-        POP HL
-        LD DE,LOBU : LD BC,#4000-STLN
-        LDIR
-
-        LD DE,STDL
-        CALL GETMZ
-
-        LD HL,#C000+2 : LD BC,STLN
-        CALL GETPL
-
-        LD HL,STDL+7 : LD DE,GTPR : LD C,18 : LDIR ;B=0
-        DEC HL : LD A,(HL) : INC HL : CP "9" : JR Z,XAGON
-        CP "-" : JR Z,XAGON
-        JP LUZZ
-XAGON LDI : LDI
-        JP LUZZ
-
-DETPT2 LD A,(LOBU+131) : INC A : JR Z,NET2
-        LD HL,(LOBU+3) : LD A,H : OR L : JR NZ,NET2
-
-        LD HL,LOBU+3 : LD B,32
-ESAMP LD A,(HL) : INC HL : OR (HL) : JR NZ,DAA2 : INC HL : DJNZ ESAMP
-        JR NET2
-
-DAA2 LD D,(HL) : DEC HL
-        LD E,(HL)
-
-        LD HL,(LOBU+67)
-        LD BC,(LOBU+99)
-        OR A : SBC HL,DE : JR C,NET2
-        EX DE,HL
-        XOR A : SBC HL,BC : JR C,NET2
-
-        LD HL,LOBU+100 : LD B,30-1
-        INC HL : CP (HL) : JR NZ,Daa2 : DJNZ $-4
-        XOR A
-        RET
-
-Daa2 LD HL,LOBU+100
-        LD A,30 : LD B,A
-DZDY INC HL : CP (HL) : JR NC,NET2 : DJNZ DZDY
-        XOR A
-        RET
-NET2 LD A,1 : OR A
-        RET
-;-------
-TRY3 CALL DETPT2 : JP NZ,TRY4 ;      PT2
+TRY2A LD IX,LOBU ;                  PT2 (1.91)
+        LD A,(IX+#00) : CP 3 : JR C,TRY4 : CP 16 : JR NC,TRY4 ;Delay
+        LD A,(IX+#01) : LD B,A : OR A : JR Z,TRY4 ;Positions
+        LD HL,LOBU+131
+PT2pos LD A,(HL) : INC HL : CP 32 : JR NC,TRY4 : DJNZ PT2pos
+        LD A,(HL) : INC A : JR NZ,TRY4 ;#FF after the positions
+        LD B,48 : LD DE,(DADE)
+PT2ptr LD H,(IX+4) : LD L,(IX+3) : OR A : SBC HL,DE : JR NC,TRY4 ;pointers in the file
+        INC IX : INC IX : DJNZ PT2ptr
 
         LD DE,PT2DL
         CALL GETMZ
@@ -1228,22 +1197,6 @@ LUZZ LD A,6
         LD (CTOL+1),A
         JP MUZZ
 
-AHHA LD BC,HL
-        LD DE,PSCDL
-        ADD HL,DE
-        ADD IX,DE
-        EX DE,HL
-        DEC IX : DEC IX
-AHH LD A,(DE) : LD L,A : INC DE
-        LD A,(DE) : LD H,A : DEC DE
-        OR A : SBC HL,BC
-        LD A,L : LD (DE),A : INC DE
-        LD A,H : LD (DE),A : INC DE
-        PUSH IX
-        POP HL
-        OR A : SBC HL,DE : JR NC,AHH
-        RET
-;-------
 TRY4 LD HL,LOBU : LD DE,PSCFO ;         PSC
         CALL SRHMZ : JR NZ,TRY5
 
@@ -1267,6 +1220,22 @@ PSC4 LD HL,#C000+8 : LD BC,PSCLN
         LD DE,GTPR+32 : LD C,20 ;B=0
         LDIR
         JP LUZZ
+;-------
+AHHA LD BC,HL
+        LD DE,PSCDL
+        ADD HL,DE
+        ADD IX,DE
+        EX DE,HL
+        DEC IX : DEC IX
+AHH LD A,(DE) : LD L,A : INC DE
+        LD A,(DE) : LD H,A : DEC DE
+        OR A : SBC HL,BC
+        LD A,L : LD (DE),A : INC DE
+        LD A,H : LD (DE),A : INC DE
+        PUSH IX
+        POP HL
+        OR A : SBC HL,DE : JR NC,AHH
+        RET
 ;-------
 TRY5 LD HL,LOBU : LD DE,FTFO ;           FT
         CALL SRHMZ : JP NZ,TRY6
@@ -1308,28 +1277,94 @@ TBBS LD DE,STPDL
 
         JP LUZZ
 ;-------
-TRY7a LD HL,LOBU
+TRY7a LD IX,LOBU ;                  STP without signature (1.91)
+        LD A,(IX+#00) : CP 3 : JR C,TRY2S : CP 16 : JR NC,TRY2S
+        LD BC,(DADE)
+        LD H,(IX+8) : LD L,(IX+7) : OR A : SBC HL,BC : JR NC,TRY2S
+        ADD HL,BC
+        LD D,(IX+6) : LD E,(IX+5) : OR A : SBC HL,DE : JR C,TRY2S : JR Z,TRY2S
+        EX DE,HL : SBC HL,BC : JR NC,TRY2S
+        ADD HL,BC
+        LD D,(IX+4) : LD E,(IX+3) : OR A : SBC HL,DE : JR C,TRY2S : JR Z,TRY2S
+        EX DE,HL : SBC HL,BC : JR NC,TRY2S
+        ADD HL,BC
+        LD D,(IX+2) : LD E,(IX+1) : OR A : SBC HL,DE : JR C,TRY2S : JR Z,TRY2S
+        EX DE,HL : SBC HL,BC : JR NC,TRY2S
+        ADD HL,BC
+        PUSH IX : POP DE : ADD HL,DE
+        LD B,0 : LD C,(HL) : INC HL : ADD HL,BC : ADD HL,BC
         LD A,(HL) : INC HL
-        OR A : JR Z,TRY8
-        CP 24 : JR NC,TRY8
-
-        LD C,(HL) : INC HL
-        LD B,(HL) : INC HL
-
-        LD A,B : OR A : JR Z,TRY8
-        CP #38 : JR NC,TRY8
-
-        LD A,3
-TBS LD E,(HL) : INC HL
-        LD D,(HL) : INC HL
-        EX DE,HL
-        PUSH HL : OR A : SBC HL,BC
-        POP BC : JR C,TRY8
-        EX DE,HL
-        EX AF,AF' : LD A,B : CP #38 : JR NC,TRY8
-        EX AF,AF' : DEC A : JR NZ,TBS
+        SBC HL,DE : JR C,TRY2S
+        LD D,(IX+4) : LD E,(IX+3) : SBC HL,DE : JR NZ,TRY2S
         LD A,2 : LD (FLAG),A
         JP SUPA
+;-------
+TRY2S LD IX,LOBU ;                  STC (1.91)
+        LD A,(IX+#00) : CP #CD : JR NZ,AST
+        LD A,(IX+#01) : CP #52 : JR NZ,AST
+        LD A,(IX+#02) : CP #00 : JR NZ,AST
+        LD DE,#06E9
+        JR STwPL
+STCno JP TRY7b
+AST LD A,(IX+#00) : CP #21 : JR NZ,BST
+        LD A,(IX+#03) : CP #C3 : JR NZ,BST
+        LD A,(IX+#06) : CP #C3 : JR NZ,BST
+        LD A,(IX+#0A) : CP #7E : JR NZ,BST
+        LD DE,#043C
+STwPL ADD IX,DE
+
+BST LD A,(IX) : OR A : JR Z,STCno : CP 16 : JR NC,STCno ;Delay
+        LD BC,(DADE)
+        LD D,(IX+6) : LD E,(IX+5) : OR A : SBC HL,DE : JR C,STCno : JR Z,STCno
+        EX DE,HL : SBC HL,BC : JR NC,STCno
+        ADD HL,BC
+        LD D,(IX+4) : LD E,(IX+3) : OR A : SBC HL,DE : JR C,STCno : JR Z,STCno
+        EX DE,HL : SBC HL,BC : JR NC,STCno
+        ADD HL,BC
+        LD D,(IX+2) : LD E,(IX+1) : OR A : SBC HL,DE : JR C,TRY7b : JR Z,TRY7b
+        EX DE,HL : SBC HL,BC : JR NC,TRY7b
+        ADD HL,BC
+        PUSH IX : POP DE : ADD HL,DE
+        LD B,(HL) : INC B
+STCpos INC HL : LD A,(HL) : CP 32 : JR NC,TRY7b : INC HL : DJNZ STCpos
+        INC HL : OR A : SBC HL,DE
+        LD B,(IX+4) : LD C,(IX+3) : SBC HL,BC : JR NZ,TRY7b
+        EX DE,HL
+        LD DE,LOBU : LD BC,#4000-STLN
+        LDIR
+
+        LD DE,STDL
+        CALL GETMZ
+
+        LD HL,#C000+2 : LD BC,STLN
+        CALL GETPL
+
+        LD HL,STDL+7 : LD DE,GTPR : LD C,18 : LDIR ;B=0
+        DEC HL : LD A,(HL) : INC HL : CP "9" : JR Z,XAGON
+        CP "-" : JR Z,XAGON
+        JP LUZZ
+XAGON LDI : LDI
+        JP LUZZ
+;-------
+TRY7b LD IX,LOBU ;                  PT1 (1.91)
+        LD A,(IX+#00) : CP 3 : JR C,TRY8 : CP 16 : JR NC,TRY8
+        LD A,(IX+#01) : LD B,A : OR A : JR Z,TRY8
+        LD A,(IX+3) : OR (IX+4) : JR NZ,TRY8
+        LD HL,LOBU+99
+PT1pos LD A,(HL) : INC HL : CP 32 : JR NC,TRY8 : DJNZ PT1pos
+        LD A,(HL) : INC A : JR NZ,TRY8
+        LD B,31 : LD DE,(DADE)
+PT1ptr LD H,(IX+6) : LD L,(IX+5) : OR A : SBC HL,DE : JR NC,TRY8
+        INC IX : INC IX : DJNZ PT1ptr
+
+AYPT1 LD DE,PT1DL
+        CALL GETMZ
+
+        LD HL,#C000+4 : LD BC,PT1LN
+        CALL GETPL2
+
+        LD HL,PT1DL+69 : LD DE,GTPR : LD C,30 : LDIR
+        JP LUZZ
 ;-------
 TRY8 LD HL,LOBU+1 : LD DE,GTFO ;         GT
         CALL SRHMZ : JP NZ,TRY9
@@ -1344,34 +1379,16 @@ TRY8 LD HL,LOBU+1 : LD DE,GTFO ;         GT
         LDIR
         JP LUZZ
 ;-------
-TRY9 LD HL,LOBU ;                  ASC
-        LD A,(HL) : INC HL
-        CP 3 : JP C,TRYA
-        CP #32+1 : JP NC,TRYA
-        LD A,(HL) : INC HL
-        CP #64+1 : JP NC,TRYA
-
-        LD BC,#0320
-ASQ LD A,(HL) : INC HL
-        OR (HL) : JP Z,TRYA
-        LD A,(HL) : CP C : JP NC,TRYA
-        LD A,C : ADD A,#10 : LD C,A
-        INC HL
-        DJNZ ASQ
-
-        LD A,(HL)
-        OR A : JP Z,TRYA
-        CP #64+1 : JP NC,TRYA
-
-        LD HL,(LOBU+2)
-        LD DE,LOBU : ADD HL,DE
-
-        LD C,(HL) : INC HL
-        LD B,(HL) : INC HL
-        LD E,(HL) : INC HL
-        LD D,(HL)
-        EX DE,HL
-        OR A : SBC HL,BC : JP C,TRYA
+TRY9 LD IX,LOBU ;                  ASC (1.91)
+        LD A,(IX+#00) : CP 3 : JR C,TRYA : CP #32+1 : JR NC,TRYA
+        LD A,(IX+#01) : CP #64+1 : JR NC,TRYA
+        LD DE,(DADE)
+        LD HL,(LOBU+2) : OR A : SBC HL,DE : JR NC,TRYA
+        LD HL,(LOBU+4) : OR A : SBC HL,DE : JR NC,TRYA
+        LD HL,(LOBU+6) : OR A : SBC HL,DE : JR NC,TRYA
+        LD A,(IX+#08) : LD B,A : OR A : JR Z,TRYA : CP #64+1 : JR NC,TRYA
+        LD HL,LOBU+9
+ASCpos LD A,(HL) : INC HL : CP 32 : JR NC,TRYA : DJNZ ASCpos
 
         LD DE,ASCDL
         CALL GETMZ
@@ -1414,36 +1431,16 @@ PYC LD A,B : CP 64-4 : JR NC,TRYB
         JP LUZZ
 ;-------
 TRYB LD HL,LOBU : LD DE,FXFO ;          FXM
-        CALL SRHMZ : JR NZ,TRYC
+        CALL SRHMZ : JR NZ,TRYD
 
         INC HL
-        LD A,(HL) : CP #60 : JR C,TRYC
+        LD A,(HL) : CP #60 : JR C,TRYD
 
 AYFXM LD DE,FXDL
         CALL GETMZ
 
         LD HL,#C000+2 : LD BC,FXLN
         CALL GETPL2
-        JP LUZZ
-;-------
-TRYC LD HL,LOBU ;                  PT1
-        LD A,(HL) : CP 24 : JR NC,TRYD
-        INC HL : INC HL : INC HL
-        LD A,(HL) : INC HL
-        OR (HL) : JR NZ,TRYD
-
-        LD HL,LOBU+69 : LD B,30-1
-BHG LD A,(HL) : INC HL
-        CP #20 : JR C,TRYD
-        DJNZ BHG
-
-AYPT1 LD DE,PT1DL
-        CALL GETMZ
-
-        LD HL,#C000+4 : LD BC,PT1LN
-        CALL GETPL2
-
-        LD HL,PT1DL+69 : LD DE,GTPR : LD C,30 : LDIR
         JP LUZZ
 ;-------
 TRYD CALL NP6 ;                    SQT
@@ -1878,6 +1875,7 @@ PRSRWw LD A,3 : JP WLD
 PRIATw EX AF,AF' : LD A,4 : JP WLD
 CURSORw LD A,6 : JP WLD
 MNGCVPLw EX AF,AF' : LD A,65 : JP WLD
+TMRKDFLw LD A,54 : JP WLD
 ; Андрей Карпов (andykarpov) - 2026-12-10 - end
 GADRW LD A,5 : JP WLD
 ;CURSOR  LD A,6:JP WLD
@@ -1891,7 +1889,8 @@ TURBO LD B,#00 : LD A,14 : JP WLD
 NORK EX AF,AF' : LD A,10 : JP WLD
 KBSCN EX AF,AF' : LD A,42 : JP WLD
 LOAD512 LD A,48 : JP WLD
-TMRKDFL LD IX,(DAIX) : LD A,54 : JP WLD
+TMRKDFL LD IX,(DAIX) : JP TMRKDFLw ;Andrey Karpov 2026-12-10: was JP 0
+TMRKDFLx EQU $-2
 FENTRY LD A,59 : JP WLD
 GFILE LD A,62 : JP WLD
 ;-------
@@ -2007,8 +2006,8 @@ PLWND DB 5+16+128,CURmsk
         DW 0 ;+22       GLOBAL Y
         DB 0 ;+24       PRINTflg
 
-PLTXT DB #E
-        DB #9,"Play List"
+PLNUM DB "           "
+PLTXT DB #9," Play List:"
         DB 0
 ;---------------------------------------
 PTI DB #21,#94 : DW PLIH ;PSM
@@ -2085,6 +2084,7 @@ PTFO DB "ProTracker 3.",0
 VORT DB "Vortex Tracker II 1.",0
 TFMF DB "TFMcom1.",0
 ETFO DB "ETracker (C) BY ESI",0
+ETFO2 DB "ETracker(C) BY ESI",0
 PSMFO DB "psm1",0
 STPFO DB "KSA SOFTWARE COMPILATION OF"
         DB 0
@@ -2241,9 +2241,10 @@ RND_INIres LD A,R : OR 128 : LD (SEEDrnd),A : RET
 RND_GENres ;i:BC - MAX value
 ;            o:BC - RND(0-MAX)
 
-        LD B,C
-        CALL RND : SUB B : JR NC,$-1 : ADD A,B : LD C,A
-        LD B,0
+        CALL RND
+        OR A
+RNDmod SBC HL,BC : JR NC,RNDmod : ADD HL,BC ;1.91: 16 bit
+        LD BC,HL
         RET
 ;-----------
 LOAD_TSTres LD HL,TESTcod : LD DE,#C000 : LD BC,TESTend-TESTcod
@@ -2402,10 +2403,9 @@ TYN LD (HL),0 : JR TyN
 ;---------------------------------------
 SEEDrnd EQU RND+1
 RND LD HL,#FFFF : ADD HL,HL : SBC A,A : AND #EB
-        LD C,A
-        XOR L : LD L,A : LD A,C : XOR H : LD H,A : LD (SEEDrnd),HL
+        XOR L : LD L,A : LD A,C : XOR H : LD H,A
 
-        AND %10101010 : ADD A,L
+        AND %10101010 : ADD A,L : LD L,A : LD (SEEDrnd),HL
         RET
 
 ;---------------------------------------
