@@ -638,8 +638,30 @@ if (-not (Test-Path -LiteralPath $UnzipOutput -PathType Leaf)) {
     throw 'UNZIP.WMF was not created.'
 }
 
-# WPLAYER поставляется из побайтово проверенного эталона. Восстановленный
-# исходник пока не воспроизводит этот бинарник и в runtime не собирается.
+# Андрей Карпов (andykarpov) - 2026-12-10 - begin
+# WPLAYER собирается из исходника KOSHI (переведён в синтаксис sjasmplus).
+# Блоки кода лежат в файле по адресам ORG: образ пишет SAVEBIN в текущий
+# каталог, поэтому сборка идёт из Build.
+$WPlayerProject = Join-Path $ProjectRoot 'source\plugins\wild_player'
+$WPlayerOutput = Join-Path $BuildDir 'WPLAYER.WMF'
+Remove-Item -LiteralPath $WPlayerOutput, (Join-Path $BuildDir 'WPLAYER.sym'),
+    (Join-Path $BuildDir 'WPLAYER.lst') -Force -ErrorAction SilentlyContinue
+Push-Location -LiteralPath (Join-Path $ProjectRootAlias 'Build')
+try {
+    & $SjasmPlus '--nologo' '--msg=err' `
+        "--sym=$ProjectRootAscii/Build/WPLAYER.sym" `
+        "--lst=$ProjectRootAscii/Build/WPLAYER.lst" `
+        "$ProjectRootAscii/source/plugins/wild_player/WPLAYER.ASM"
+} finally {
+    Pop-Location
+}
+if ($LASTEXITCODE -ne 0) { throw 'WPLAYER assembly failed.' }
+if (-not (Test-Path -LiteralPath $WPlayerOutput -PathType Leaf)) {
+    throw 'WPLAYER.WMF was not created.'
+}
+& python (Join-Path $WPlayerProject 'tests\test_wplayer.py') --out $BuildDir
+if ($LASTEXITCODE -ne 0) { throw 'WPLAYER tests failed.' }
+# Андрей Карпов (andykarpov) - 2026-12-10 - end
 
 # FTView собирается из локальных исходников и проверенного vendor SDK.
 # Проверки исполняют собранный Z80-код, сверяют поток DMA и границы страниц.
@@ -1173,6 +1195,7 @@ $TxtEditRuntime = Join-Path $ExeDir 'WC\TXTEDIT.WMF'
 [IO.File]::Copy($FtViewOutput, (Join-Path $FtViewProject 'ftview.wmf'), $true)
 [IO.File]::Copy($VideoPlOutput, (Join-Path $ExeDir 'WC\VIDEO_PL.WMF'), $true)
 [IO.File]::Copy($VideoPlOutput, (Join-Path $VideoPlProject 'video_pl.wmf'), $true)
+[IO.File]::Copy($WPlayerOutput, (Join-Path $ExeDir 'WC\WPLAYER.WMF'), $true)
 [IO.File]::Copy($FileCrOutput, (Join-Path $ExeDir 'WC\FILE_CR.WMF'), $true)
 [IO.File]::Copy($TxtHexOutput, (Join-Path $ExeDir 'WC\TXTVIEW.WMF'), $true)
 [IO.File]::Copy($TxtHexVdac2Output, (Join-Path $ExeDir 'WC\TXTVIEW2.WMF'), $true)
