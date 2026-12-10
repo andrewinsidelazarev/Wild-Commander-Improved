@@ -687,6 +687,31 @@ if ($LASTEXITCODE -ne 0) { throw 'VIDEO_PL tests failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'VIDEO_PL FT812 tests failed.' }
 # Claude - 2026-09-24 - end
 
+# Андрей Карпов (andykarpov) - 2026-12-10 - begin
+# GSPLAYER собирается из исходника KOSHI (переведён в синтаксис sjasmplus).
+# Блоки кода лежат в файле по адресам ORG: образ пишет SAVEBIN в текущий
+# каталог, поэтому сборка идёт из Build.
+$GsPlayerProject = Join-Path $ProjectRoot 'source\plugins\gsplayer'
+$GsPlayerOutput = Join-Path $BuildDir 'GSPLAYER.WMF'
+Remove-Item -LiteralPath $GsPlayerOutput, (Join-Path $BuildDir 'GSPLAYER.sym'),
+    (Join-Path $BuildDir 'GSPLAYER.lst') -Force -ErrorAction SilentlyContinue
+Push-Location -LiteralPath (Join-Path $ProjectRootAlias 'Build')
+try {
+    & $SjasmPlus '--nologo' '--msg=err' `
+        "--sym=$ProjectRootAscii/Build/GSPLAYER.sym" `
+        "--lst=$ProjectRootAscii/Build/GSPLAYER.lst" `
+        "$ProjectRootAscii/source/plugins/gsplayer/PLUGGS.ASM"
+} finally {
+    Pop-Location
+}
+if ($LASTEXITCODE -ne 0) { throw 'GSPLAYER assembly failed.' }
+if (-not (Test-Path -LiteralPath $GsPlayerOutput -PathType Leaf)) {
+    throw 'GSPLAYER.WMF was not created.'
+}
+& python (Join-Path $GsPlayerProject 'tests\test_gsplayer.py') --out $BuildDir
+if ($LASTEXITCODE -ne 0) { throw 'GSPLAYER tests failed.' }
+# Андрей Карпов (andykarpov) - 2026-12-10 - end
+
 # Claude - 2026-09-24 - begin
 # PLM — менеджер загрузки плагинов: резидент в одну страницу, который держит
 # плагины на диске и подгружает их при запуске. Он переписывает в RAM пять
@@ -1171,6 +1196,7 @@ $TxtEditRuntime = Join-Path $ExeDir 'WC\TXTEDIT.WMF'
 [IO.File]::Copy($TxtEditOutput, $TxtEditRuntime, $true)
 [IO.File]::Copy($FtViewOutput, (Join-Path $ExeDir 'WC\FTVIEW.WMF'), $true)
 [IO.File]::Copy($FtViewOutput, (Join-Path $FtViewProject 'ftview.wmf'), $true)
+[IO.File]::Copy($GsPlayerOutput, (Join-Path $ExeDir 'WC\GSPLAYER.WMF'), $true)
 [IO.File]::Copy($VideoPlOutput, (Join-Path $ExeDir 'WC\VIDEO_PL.WMF'), $true)
 [IO.File]::Copy($VideoPlOutput, (Join-Path $VideoPlProject 'video_pl.wmf'), $true)
 [IO.File]::Copy($FileCrOutput, (Join-Path $ExeDir 'WC\FILE_CR.WMF'), $true)
