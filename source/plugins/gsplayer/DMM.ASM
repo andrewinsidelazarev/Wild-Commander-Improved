@@ -1,3 +1,8 @@
+;Digital Music Maker
+;PLAYER & LOADER
+;(C) LAVE software 1995
+
+;modified by KOSHI/2025
 ;---------------------------------------
 ;--------                    ;onto tune data
 SETPATS LD A,(PATSIZE) ;Creates PATTERN

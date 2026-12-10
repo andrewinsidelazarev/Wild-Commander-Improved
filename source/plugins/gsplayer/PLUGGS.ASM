@@ -1,16 +1,26 @@
-;Sound Player v0.993
-;(C) KOSHI/MGN/2025
+;Sound Player v0.997
+;(C) KOSHI/MGN/2026
 ;---------------------------------------
 ; Андрей Карпов (andykarpov) - 2026-12-10 - begin
-; GSPLAYER 0.993 KOSHI (zx-evo 2da5fc8, plugins/gsplayer), переведённый в
-; синтаксис sjasmplus (karabas-wc tools/koshi2sjasm.py). Собирается побайтно в
-; поставляемый GSPLAYER.WMF 0.993.
+; GSPLAYER (Sound Player) 0.997 KOSHI (zx-evo 4cd2b81, plugins/gsplayer),
+; переведённый в синтаксис sjasmplus (karabas-wc tools/koshi2sjasm.py). Без
+; правок ниже собирается побайтно в его GSPLAYER.WMF 0.997.
+; Правки для WC Improved:
+; - заголовок #10 (у KOSHI #12 / #13: #10 + байт флагов +63, здесь 0; в #13
+;   ещё +61/+62 — не играть MOD / WAV / MP3 с SD на NGS);
+; - проверка SD на NGS (DEVCHE, была до 0.997) оставлена для MOD / WAV / MP3:
+;   WC Improved не читает флаги +61/+62, а играть с SD на NGS через тот же GS
+;   нельзя.
 ; Блоки кода лежат в файле по адресам ORG, поэтому образ собирается в 64K
 ; устройства и записывается SAVEBIN (сборка из каталога Build).
         DEVICE NOSLOT64K
 ; Андрей Карпов (andykarpov) - 2026-12-10 - end
 
 ;---------------------------------------
+vSNDa EQU "0."
+vSNDb EQU "99"
+vSNDc EQU "7 "
+
 PLUGHEAD EQU #6000
 PLUGSTAR EQU PLUGHEAD+512
 
@@ -59,7 +69,7 @@ WLD EQU #6006 ;Access Point
 ;HEADER:
         DS 16
         DB "WildCommanderMDL" ;    Header
-        DB #10 ;                  Version
+        DB #10 ;                  Version (Improved; KOSHI #12)
         DB 0 ;                       Type
         DB 2 ; Pages
         DB 0 ; Page to #8000
@@ -90,8 +100,7 @@ EXTMFM EQU EXTMIDI+4
 ;-------
         DW #FFFF,#FFFF ; MAX SIZE
 ;-------
-        DB "GS Player v0.993"
-        DB "                "
+        DB "Sound Player v",0+((vSNDa)>>8&255),0+((vSNDa)&255),0+((vSNDb)>>8&255),0+((vSNDb)&255),0+((vSNDc)>>8&255),0+((vSNDc)&255),"            "
 ;-------
         DB 0 ;+197
 ;-------
@@ -135,8 +144,9 @@ PLUGIN LD (DAHL),HL : LD (DADE),DE
 
         LD A,(EXTnow+1) : CP EXTMIDI : JP Z,MIDIMUZ
         CP EXTDMM : JP Z,DMMMUZ
-
-        CALL DEVCHE : RET Z
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+        LD A,(EXTnow+1) : CP EXTMIDI : CALL C,DEVCHE : RET Z ;MOD, WAV, MP3
+; Андрей Карпов (andykarpov) - 2026-12-10 - end
 
         LD A,(GSENA) : CP #FF : CALL Z,GSFET
         LD A,(GSENA) : OR A : JP NZ,NOGS
@@ -159,7 +169,6 @@ GLOBAL_INITS
         LD (SPR+MAINWW*2+18),A
 
         CALL GEDPL
-        CALL TENTRY
         JP ANFNT
 ;-------
 MODMUZ LD BC,CYC : LD A,CACHE : OUT (C),A ;Change cache page
@@ -179,8 +188,15 @@ MODMUZ LD BC,CYC : LD A,CACHE : OUT (C),A ;Change cache page
 
         PUSH IX
         LD IX,MODWND : CALL PRWOW
-        LD HL,MODUND : LD DE,MODH*256+1 : LD BC,MODW-2 : CALL PRSRW
-        LD A,%00001111 : CALL PRIAT
+        LD DE,(MODH-1)*256 : CALL GADRW : LD (HL),#FE
+        LD DE,(MODH-1)*256+MODW-1 : CALL GADRW : LD (HL),#FF
+        LD DE,MODH*256 : CALL GADRW : LD (HL),#F7 : SET 7,L : LD (HL),%00011111
+        LD B,MODW-1 : RES 7,L : INC L : LD (HL),#F7 : SET 7,L : LD (HL),%00001111 : DJNZ $-9
+
+        LD DE,#0101 : LD B,7
+PAT_COL PUSH BC : LD HL,PATTERNLINEPATTERN : CALL TXTPR
+        POP BC : DJNZ PAT_COL
+        CALL CURSOR
         POP IX
 
 MAIN EI : HALT : CALL GWC : CALL NC,PTCC : JR NC,NEXTnMUTE
@@ -331,8 +347,6 @@ CCURSOR LD (POZP2),A
 PPW LD DE,#0101
         LD B,7
 PWIND PUSH BC
-        PUSH HL : PUSH DE : LD A,B : CP 3 : CALL Z,CURSOR
-        POP DE : POP HL
         CALL PATTERN_POSITION_UPDATE
         CALL PRINT_PATTERN_LINE
         POP BC : DJNZ PWIND
@@ -358,7 +372,7 @@ PRINT_PATTERN_LINE ;i:HL - data
         PUSH HL : LD HL,CHD_SAMPLE : CALL DECODE_SAMPLEFFECT
         POP HL
         POP DE
-        PUSH HL : LD HL,PATTERNLINEPATTERN : CALL TXTPR
+        PUSH HL : LD HL,PATTERN_POZ : LD BC,46 : CALL PRSRW : INC D
         POP HL
         RET
 ;------------------
@@ -414,10 +428,9 @@ NONOTE LD HL,NOTE_ZERO
 NOTE_NOTE LD BC,3 : LDIR
         EX DE,HL
 SAMPLEFFECT POP DE : POP AF
-        INC HL : INC HL : INC HL
-
-        CALL NORK8BIT : INC HL
-        INC HL : INC HL
+        INC HL
+        CALL NORK8BIT
+        INC HL
         LD A,D : CALL NORK4BIT
         LD A,E : CALL NORK8BIT
         RET
@@ -450,7 +463,6 @@ PPU INC (HL)
         RET
 ;------------------
 PATTERN_PAGES ;i: A - Page
-
         PUSH DE
         PUSH AF : CALL MNGCVPL
         POP AF : INC A
@@ -458,21 +470,21 @@ PATTERN_PAGES ;i: A - Page
         POP DE
         RET
 ;------------------
-PATTERNLINEPATTERN DB 7,7
-PATTERN_POZ DB "00",7,7,#DD
-        DB 1
-CHA_SAMPLE DB "--- ",6,6
-        DB "00 ",4,4,"000",7,7,#DD
-        DB 1
-CHB_SAMPLE DB "--- ",6,6
-        DB "00 ",4,4,"000",7,7,#DD
-        DB 1
-CHC_SAMPLE DB "--- ",6,6
-        DB "00 ",4,4,"000",7,7,#DD
-        DB 1
-CHD_SAMPLE DB "--- ",6,6
-        DB "00 ",4,4,"000",0
-
+MOD_SIZE_DEC DB 7,7,"Size:",6,6
+MOD_SIZE_DECIMAL DS 5+2+2+1
+;------------------
+PATTERNLINEPATTERN DB 7,7,"00",7,7,#DD
+        DB 1,"--- ",6,6,"00 ",4,4,"000",7,7,#DD
+        DB 1,"--- ",6,6,"00 ",4,4,"000",7,7,#DD
+        DB 1,"--- ",6,6,"00 ",4,4,"000",7,7,#DD
+        DB 1,"--- ",6,6,"00 ",4,4,"000",0
+;------------------
+PATTERN_POZ DB "00",#DD
+CHA_SAMPLE DB "--- 00 000",#DD
+CHB_SAMPLE DB "--- 00 000",#DD
+CHC_SAMPLE DB "--- 00 000",#DD
+CHD_SAMPLE DB "--- 00 000"
+;------------------
 PATTERN_NUMBER DB #E,"Pattern:",6,6,"#"
 PATTERNN DB "00  "
         DB 7,7,"Position:",6,6,"#"
@@ -581,14 +593,14 @@ PATTERN_NOW2 DW 0
 ;---------------------------------------
 GOGS CALL PBSHW
 LSL EQU 28
-        LD HL,LOADING_SPRITE : LD DE,#0101+(MAINWW-LSL)/2 : LD BC,LSL : CALL PRSRW ;Loading...
+        LD HL,LOADING_SPRITE : LD DE,#0101+(MAINWW-LSL)/2 : LD BC,LSL : CALL PRSRW ;Loading...TOP
         LD A,%01111110 : CALL PRIAT
         LD HL,LOADING_SPRITE+LSL : LD DE,#0201+(MAINWW-LSL)/2 : LD BC,LSL : CALL PRSRW
         LD A,%01111110 : CALL PRIAT
         LD HL,LOADING_SPRITE+LSL*2 : LD DE,#0301+(MAINWW-LSL)/2 : LD BC,LSL : CALL PRSRW
         LD A,%01111110 : CALL PRIAT
 
-        LD HL,LOADING_SPRITE : LD DE,#0F01+(MAINWW-LSL)/2 : LD BC,LSL : CALL PRSRW ;Loading...
+        LD HL,LOADING_SPRITE : LD DE,#0F01+(MAINWW-LSL)/2 : LD BC,LSL : CALL PRSRW ;Loading...BOTTOM
         LD A,%01111110 : CALL PRIAT
         LD HL,LOADING_SPRITE+LSL : LD DE,#1001+(MAINWW-LSL)/2 : LD BC,LSL : CALL PRSRW
         LD A,%01111110 : CALL PRIAT
@@ -652,6 +664,11 @@ FILE_INFO PUSH DE : PUSH HL
         POP HL : LD DE,#0801+TITLElng : CALL TXTPR
 
         LD HL,TXT2 : LD (HL)," " : LD DE,HL : LD BC,CONTLNG-1 : INC DE : LDIR
+
+        LD HL,WAIT_SPRITE : LD DE,#0101+(MAINWW-LSL)/2 : LD BC,LSL : CALL PRSRW : LD A,%01111110 : CALL PRIAT
+        LD HL,WAIT_SPRITE+LSL : LD DE,#0201+(MAINWW-LSL)/2 : LD BC,LSL : CALL PRSRW : LD A,%01111110 : CALL PRIAT
+        LD HL,WAIT_SPRITE+LSL*2 : LD DE,#0301+(MAINWW-LSL)/2 : LD BC,LSL : CALL PRSRW
+        LD A,%01111110 : CALL PRIAT
         RET
 
 FLLNAME LD A,(HL) : OR A : JR NZ,$+5 : LD A," " : DEC HL
@@ -872,12 +889,12 @@ PREV CP #FF : JR Z,SKIP
         LD B,A : AND #F0
         CP %11010000 : JR Z,TWOBYTE ;#D0
         CP %11000000 : JR Z,TWOBYTE ;#C0
-;CP %1000 0000:JR Z,THREEBYTE;#80
-;CP %1001 0000:JR Z,THREEBYTE;#90
-;CP %1010 0000:JR Z,THREEBYTE;#A0
-;CP %1011 0000:JR Z,THREEBYTE;#B0
-;CP %1110 0000:JR Z,THREEBYTE;#E0
-;JP THREEbyte
+        CP %10000000 : JR Z,THREEBYTE ;#80
+        CP %10010000 : JR Z,THREEBYTE ;#90
+        CP %10100000 : JR Z,THREEBYTE ;#A0
+        CP %10110000 : JR Z,THREEBYTE ;#B0
+        CP %11100000 : JR Z,THREEBYTE ;#E0
+        JP THREEbyte
 THREEBYTE LD A,B
 THREEByTE CALL MIDI_OUT
         LD A,(HL) : INC HL : CALL MIDI_OUT
@@ -1369,21 +1386,52 @@ PBSHW LD HL,(DAHL)
         RET
 ;-------
 PBPR LD HL,(PBNOW)
-        LD DE,(PBNOW+2)
-        LD BC,2048
-        ADD HL,BC : JR NC,$+3 : INC DE
+        LD DE,(PBNOW+2) : LD BC,2048 : ADD HL,BC : JR NC,$+3 : INC DE
         LD (PBNOW),HL
         LD (PBNOW+2),DE
 
-        PUSH IX : CALL DELIT4P
+        PUSH IX
+        PUSH HL : PUSH DE
+        SRL D : RR E : RR H : SRL D : RR E : RR H
+        LD L,H : LD H,E
+        LD BC,MOD_SIZE_DECIMAL : LD A,#C8 : LD (DdV),A
+        LD DE,10000 : CALL DEC_DIV
+        LD DE,1000 : CALL DEC_DIV
+        LD DE,100 : CALL DEC_DIV
+        LD DE,10 : CALL DEC_DIV
+        LD A,L : ADD A,"0" : LD (BC),A : INC BC
+        LD A,7 : LD (BC),A : INC BC : LD (BC),A : INC BC
+        LD A,"K" : LD (BC),A : INC BC
+        LD A,"B" : LD (BC),A : INC BC
+        XOR A : LD (BC),A
+        POP DE : POP HL
+
+        LD IX,0-1
+NAZE OR A
+PBSTH LD BC,0 : INC IX
+        EX DE,HL : SBC HL,BC : JR C,ND
+PBSTL LD BC,0
+        EX DE,HL : SBC HL,BC : JR NC,PBSTH
+        DEC DE
+        LD A,D : INC A : JR NZ,NAZE
+        LD A,E : INC A : JR NZ,NAZE
+        INC DE
+
+        ADD HL,BC
+        EX DE,HL
+        LD BC,(PBSTH+1)
+ND ADD HL,BC
+        EX DE,HL
+        PUSH IX
+        POP BC
+        LD A,C
         POP IX
 
         LD HL,TXTBU
-        LD C,32
-        OR A : JR NZ,$+5 : LD A,C : JR DoL
+        LD C,31 : OR A : JR NZ,$+5 : LD A,C : JR DoL
         CP C : JR C,$+3 : LD A,C
         LD B,A
-        LD A,C : SUB B
+        LD A,32 : SUB B
 
         LD C,11 : LD (HL),C : INC HL : DJNZ $-2
 
@@ -1392,7 +1440,16 @@ DoL LD B,A : LD C,19 : LD (HL),C : INC HL : DJNZ $-2
 
         LD A,(TXTBU+32) : LD (TXTBU+31),A
         LD HL,LOADPB : LD DE,#0401+(MAINWW-34)/2 : LD BC,33 : CALL PRSRW
+        LD HL,MOD_SIZE_DEC : LD DE,#0601+(MAINWW-5-5-2)/2 : CALL TXTPR
         RET
+
+DEC_DIV LD A,#FF
+DDV INC A : OR A : SBC HL,DE : JR NC,DDV : ADD HL,DE
+        OR A
+DdV RET Z : ADD A,"0" : LD (BC),A : INC BC
+        LD A,#D8 : LD (DdV),A
+        RET
+
 ;---------------------------------------
 PBLNE LD A,(POZA) : OR A : CALL Z,PBCLR
         INC A
@@ -1445,26 +1502,6 @@ PBCLC CALL PBCLR
         RET
 
 ;---------------------------------------
-DELIT4P LD IX,0-1
-NAZE OR A
-PBSTH LD BC,0 : INC IX
-        EX DE,HL : SBC HL,BC : JR C,ND
-PBSTL LD BC,0
-        EX DE,HL : SBC HL,BC : JR NC,PBSTH
-        DEC DE
-        LD A,D : INC A : JR NZ,NAZE
-        LD A,E : INC A : JR NZ,NAZE
-        INC DE
-
-        ADD HL,BC
-        EX DE,HL
-        LD BC,(PBSTH+1)
-ND ADD HL,BC
-        EX DE,HL
-        PUSH IX
-        POP BC
-        LD A,C
-        RET
 ;---------------------------------------
 DIVacixDE LD HL,0 : LD B,32
 DIV ADD IX,IX : RL C : RLA : ADC HL,HL : JR C,DIVOVER
@@ -1479,8 +1516,10 @@ DIVacDE LD HL,0 : LD B,16
 DIVa SLL C : RLA : ADC HL,HL : SBC HL,DE : JR NC,$+4 : ADD HL,DE
         DEC C : DJNZ DIVa
         RET
+
 ;---------------------------------------
-;---------------------------------------
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+; Из GSPLAYER 0.993: с SD на NGS не играть (окно с ошибкой, ждать клавишу).
 DEVCHE LD A,(IX+29) : CP 2 : RET NZ
 
         CALL GEDPL
@@ -1495,7 +1534,7 @@ DEVCHE LD A,(IX+29) : CP 2 : RET NZ
 
         XOR A
         RET
-
+; Андрей Карпов (andykarpov) - 2026-12-10 - end
 ;---------------------------------------
 CLOCK LD HL,(TMM) : INC HL
         LD A,L : OR H : DEC HL : JR NZ,Clock
@@ -1622,7 +1661,6 @@ NUSP LD A,47 : JP WLD
 ;-------
 LOAD512 LD A,48 : JP WLD
 GIPAGPL LD A,50 : JP WLD
-TENTRY LD DE,ENTRY : LD A,51 : JP WLD
 ;-------
 MNGCVPL EX AF,AF' : LD A,65 : JP WLD
 MNG0VPL EX AF,AF' : LD A,80 : JP WLD
@@ -1702,7 +1740,6 @@ MODWND DB 5+16+64+128,%111
         DW 0
 
 TXTPAT DB 9," M - Pause  ENTER - Next File SPACE - Keep Play",0
-MODUND DS MODW-2,#F7
 ;-------
 WAITWND DB 4+16+128,0
         DB 255,255 ;  X,Y
@@ -1731,7 +1768,9 @@ ERWND DB 3+16+128,0
         DB 0,0 ;      LINES
 ;-------
 TXT2 DS CONTLNG
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin
 TXTER DB "CAN'T PLAY FROM SD(NGS)!!!"
+; Андрей Карпов (andykarpov) - 2026-12-10 - end
 
 MODE1 DB "MOD Player",0
 MODE2 DB "WAV Player",0
@@ -1793,8 +1832,6 @@ ESTAT NOP
 MODSTATE NOP
 FILENAME DW 0
 ;---------------------------------------
-ENTRY DS 32
-
 TXT32 DS 32,32
 LOADPB DB 9
 TXTBU DS 32
@@ -1811,6 +1848,11 @@ LOADING_SPRITE
         DB #DB,#20,#DB,32,#DB,#20,#DC,32
         DB #DB,#DC,#DC,32,#DB,#DC,#DB,32,#DB,#20,#DB,32,#DB,#DC,#DF : DB 32,#DC,#DB,#DC,32
         DB #DB,#20,#DB,32,#DB,#DC,#DB,32
+
+WAIT_SPRITE
+        DS 5,32 : DB #DC,#20,#20,#20,#DC,32,#DC,#DC,#DC,32,#DC,#DC,#DC,32 : DB #DC,#DC,#DC,32 : DS 5,32
+        DS 5,32 : DB #DB,#20,#DC,#20,#DB,32,#DB,#DC,#DB,32,#20,#DB,#20,32 : DB #20,#DB,#20,32 : DS 5,32
+        DS 5,32 : DB #DF,#DC,#DF,#DC,#DF,32,#DB,#20,#DB,32,#DC,#DB,#DC,32 : DB #20,#DB,#20,32 : DS 5,32
 
 DIGITS DB #DC,#DC,#DC ;0
         DB #DB,#20,#DB

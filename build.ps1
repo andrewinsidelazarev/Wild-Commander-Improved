@@ -688,8 +688,9 @@ if ($LASTEXITCODE -ne 0) { throw 'VIDEO_PL FT812 tests failed.' }
 # Claude - 2026-09-24 - end
 
 # Андрей Карпов (andykarpov) - 2026-12-10 - begin
-# GSPLAYER собирается из исходника KOSHI (переведён в синтаксис sjasmplus).
-# Блоки кода лежат в файле по адресам ORG: образ пишет SAVEBIN в текущий
+# GSPLAYER собирается из исходника KOSHI (переведён в синтаксис sjasmplus);
+# без правок Improved он даёт побайтно его GSPLAYER.WMF. Тест сверяет заголовок
+# и проверку SD на NGS, исполняя вход плагина. Блоки кода лежат в файле по адресам ORG: образ пишет SAVEBIN в текущий
 # каталог, поэтому сборка идёт из Build.
 $GsPlayerProject = Join-Path $ProjectRoot 'source\plugins\gsplayer'
 $GsPlayerOutput = Join-Path $BuildDir 'GSPLAYER.WMF'
@@ -1332,7 +1333,7 @@ if ($HashExitCode -ne 0) {
         'WC/TXTVIEW2.WMF', 'WC/TXTVIEW2.LIC', 'WC/UNZIP.WMF',
         'WC/CHKDSK.WMF', 'WC/FTVIEW.WMF', 'WC/VIDEO_PL.WMF', 'WC/PLM.WMF', 'WC/SETUP.WMF',
         'WC/FDI2FDD.WMF', 'WC/FORMAT.WMF', 'WC/FIND.WMF', 'WC/MENU.WMF', 'WC/FILE_CR.WMF',
-        'WC/wc.ini'
+        'WC/GSPLAYER.WMF', 'WC/wc.ini'
     )
     $MismatchPaths = @($Mismatches | ForEach-Object { $_.path })
     $Unexpected = @($MismatchPaths | Where-Object { $ExpectedMismatchPaths -inotcontains $_ })
@@ -1362,7 +1363,7 @@ if ($HashExitCode -ne 0) {
             throw "Unexpected audit status for $($Mismatch.path): $($Mismatch.status)"
         }
     }
-    Write-Warning 'boot.$C, FILEX, TXTEDIT, TXTVIEW (renamed from RE), TXTVIEW2 with font license, UNZIP, CHKDSK, FTVIEW, VIDEO_PL, PLM plugin manager, SETUP settings plugin, FDI2FDD floppy writer, FORMAT disk formatter, FIND file search, MENU F2 menu with its editor, FILE_CR without the F2 menu, runtime config and Improved history intentionally differ from the reference; all other runtime files match.'
+    Write-Warning 'boot.$C, FILEX, TXTEDIT, TXTVIEW (renamed from RE), TXTVIEW2 with font license, UNZIP, CHKDSK, FTVIEW, VIDEO_PL, PLM plugin manager, SETUP settings plugin, FDI2FDD floppy writer, FORMAT disk formatter, FIND file search, MENU F2 menu with its editor, FILE_CR without the F2 menu, GSPLAYER of KOSHI 0.99x, runtime config and Improved history intentionally differ from the reference; all other runtime files match.'
     # Ожидаемые отличия уже строго проверены. Не оставлять код 1
     # verify_hashes.py в $LASTEXITCODE: вызывающий автономный цикл иначе
     # ошибочно принимает успешно завершённую сборку за провал.
