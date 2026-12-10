@@ -1363,7 +1363,7 @@ if ($HashExitCode -ne 0) {
             throw "Unexpected audit status for $($Mismatch.path): $($Mismatch.status)"
         }
     }
-    Write-Warning 'boot.$C, FILEX, TXTEDIT, TXTVIEW (renamed from RE), TXTVIEW2 with font license, UNZIP, CHKDSK, FTVIEW, VIDEO_PL, PLM plugin manager, SETUP settings plugin, FDI2FDD floppy writer, FORMAT disk formatter, FIND file search, MENU F2 menu with its editor, FILE_CR without the F2 menu, GSPLAYER of KOSHI 0.99x, runtime config and Improved history intentionally differ from the reference; all other runtime files match.'
+    Write-Warning 'boot.$C, FILEX, TXTEDIT, TXTVIEW (renamed from RE), TXTVIEW2 with font license, UNZIP, CHKDSK, FTVIEW, VIDEO_PL, PLM plugin manager, SETUP settings plugin, FDI2FDD floppy writer, FORMAT disk formatter, FIND file search, MENU F2 menu with its editor, FILE_CR without the F2 menu, GSPLAYER 0.998, runtime config and Improved history intentionally differ from the reference; all other runtime files match.'
     # Ожидаемые отличия уже строго проверены. Не оставлять код 1
     # verify_hashes.py в $LASTEXITCODE: вызывающий автономный цикл иначе
     # ошибочно принимает успешно завершённую сборку за провал.

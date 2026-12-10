@@ -1,6 +1,8 @@
 """GSPLAYER (Sound Player) KOSHI из исходника в WC Improved.
 
 - Заголовок: формат #10 (у KOSHI #12 / #13), версия, расширения.
+- 0.998: в начале работы GS получает мягкий сброс (#F3), после аппаратного
+  сброса NGS (OUT #33,#80) две паузы HALT.
 - Проверка SD на NGS (DEVCHE): WC Improved не читает флаги +61/+62 заголовка
   #13 KOSHI, поэтому MOD / WAV / MP3 с SD на NGS (тип устройства 2 в +29
   дескриптора файла в IX) плагин не играет сам, как до 0.997; MIDI / DMM и с
@@ -17,7 +19,7 @@ from pathlib import Path
 
 import z80
 
-VERSION = b'0.997'
+VERSION = b'0.998'
 BINAR, CODOFF = 0x200, 0x8000
 CALLER, DESC, STACK = 0x7000, 0x7100, 0x5F00
 SYMBOL_RE = re.compile(r'^([^:]+):\s+EQU\s+0x([0-9A-Fa-f]+)$')
@@ -45,6 +47,15 @@ class GsPlayer(unittest.TestCase):
         self.assertEqual(w[32], 0x10)
         self.assertEqual(w[0x40:0x58], b'MODWAVMP3MIDDMMMWMMWKMFM')
         self.assertIn(b'Sound Player v' + VERSION, w[0x80:0xD0])
+
+    def code(self, label, n):
+        a = self.sym[label] - CODOFF + BINAR
+        return self.wmf[a:a + n]
+
+    def test_gs_resets(self):
+        snd = self.sym['SNDCOM']
+        self.assertEqual(self.code('GLOBAL_INITS', 5), bytes((0x3E, 0xF3, 0xCD, snd & 255, snd >> 8)))
+        self.assertEqual(self.code('GSFET', 6), bytes((0x3E, 0x80, 0xD3, 0x33, 0x76, 0x76)))
 
     def run_plugin(self, ext, device):
         """PLUGIN with extension number ext, file on device type device: where it stops."""

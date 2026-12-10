@@ -2,9 +2,12 @@
 ;(C) KOSHI/MGN/2026
 ;---------------------------------------
 ; Андрей Карпов (andykarpov) - 2026-12-10 - begin
-; GSPLAYER (Sound Player) 0.997 KOSHI (zx-evo 4cd2b81, plugins/gsplayer),
-; переведённый в синтаксис sjasmplus (karabas-wc tools/koshi2sjasm.py). Без
-; правок ниже собирается побайтно в его GSPLAYER.WMF 0.997.
+; GSPLAYER (Sound Player) 0.998 KOSHI. Исходник 0.997 (zx-evo 4cd2b81,
+; plugins/gsplayer), переведённый в синтаксис sjasmplus (karabas-wc
+; tools/koshi2sjasm.py), с правками 0.998, восстановленными по его бинарнику
+; (zx-evo f0eebed, исходник не опубликован): мягкий сброс GS при старте и пауза
+; после аппаратного сброса NGS. Без правок ниже собирается побайтно в его
+; GSPLAYER.WMF 0.998 (karabas-wc recovered/gsplayer-0.998).
 ; Правки для WC Improved:
 ; - заголовок #10 (у KOSHI #12 / #13: #10 + байт флагов +63, здесь 0; в #13
 ;   ещё +61/+62 — не играть MOD / WAV / MP3 с SD на NGS);
@@ -19,7 +22,7 @@
 ;---------------------------------------
 vSNDa EQU "0."
 vSNDb EQU "99"
-vSNDc EQU "7 "
+vSNDc EQU "8 "
 
 PLUGHEAD EQU #6000
 PLUGSTAR EQU PLUGHEAD+512
@@ -69,7 +72,7 @@ WLD EQU #6006 ;Access Point
 ;HEADER:
         DS 16
         DB "WildCommanderMDL" ;    Header
-        DB #10 ;                  Version (Improved; KOSHI #12)
+        DB #10 ;                  Version (Improved; KOSHI #13)
         DB 0 ;                       Type
         DB 2 ; Pages
         DB 0 ; Page to #8000
@@ -79,7 +82,7 @@ WLD EQU #6006 ;Access Point
 
         DB 0,0 : DB 0,0 : DB 0,0 : DB 0,0
 ;-------
-        DS 16
+        DS 16 ;Improved: +61/+62 of KOSHI's #13 not read (DEVCHE below)
 ;-------
         DB "MOD" ;0
         DB "WAV" ;1
@@ -159,6 +162,7 @@ EXTnow LD A,0
         JP MIDIMUZ
 
 GLOBAL_INITS
+        LD A,GS_SOFTRESET : CALL SNDCOM ;0.998
         LD HL,#FFFF : LD (TMM),HL
         LD HL,TMMI : LD A,#FF : CALL INT_PL
 
@@ -716,6 +720,7 @@ GTDAT IN A,(#B3)
 GWD IN A,(#BB) : RLCA : RET
 ;---------------------------------------
 GSFET LD A,#80 : OUT (#33),A ;NGS Hard Reset
+        HALT : HALT ;0.998
 
         IN A,(#B3)
         LD B,0 : LD C,A
