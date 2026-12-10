@@ -107,9 +107,12 @@ DMA_C   EQU #27AF
 ;-------
         DB 0
 ;-------
-        DW #0000,#000C; MAX SIZE
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+; TAPM 0.69 KOSHI (zx-evo ee7de01, только бинарник): не больше 512 КБ
+        DW #0000,#0008; MAX SIZE (0.68: #000C)
+; Андрей Карпов (andykarpov) - 2026-12-10 - end
 ;-------
-        DB "TAP Mounter & SNA Launcher v0.68"
+        DB "TAP Mounter & SNA Launcher v0.69"
 ;-------
         DB 0; +197
 ;-------
@@ -205,10 +208,23 @@ MAIN    EI:HALT:XOR A:CALL YN,CURSOR
         LD A,#FF:CALL YN:JP NZ,EXIT
 ;-------
 LGO     LD A,SPAGE,(PAGG),A
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+; 0.69: грузится столько страниц, сколько занимает файл:
+; B = (размер + #3FFF) / #4000, размер в DADE:DAHL
+        LD HL,(DAHL),DE,(DADE)
+        LD C,0:LD A,H:AND #3F:OR L:JR Z,$+3:INC C
+        LD A,H
+        SRL E:RRA:SRL E:RRA:SRL E:RRA
+        SRL E:RRA:SRL E:RRA:SRL E:RRA
+        ADD A,C:LD B,A
 DADU    LD HL,PAGG,A,(HL):INC (HL)
-        CP EPAGE:JP NC,EXIT:CALL MNGC
+        CP EPAGE:JP NC,EXIT
+        PUSH BC:CALL MNGC
         LD HL,#C000,B,32:CALL LOAD512
-        CP #0F:JR NZ,DADU
+        POP BC
+        CP #0F:JP Z,TAPM
+        DJNZ DADU
+; Андрей Карпов (andykarpov) - 2026-12-10 - end
         JP TAPM
 ;-------
 Exit    LD IX,HPWND:CALL RRESB
@@ -838,7 +854,6 @@ LOAD256 LD A,60:JP WLD
 LOADNON LD A,61:JP WLD
 
 SAVE512 LD A,49:JP WLD
-TENTRY  LD DE,ENTRY,A,51:JP WLD
 MKFILE  LD A,58:JP WLD
 ;-------
 MNGV_PL EXA:LD A,64:JP WLD
@@ -922,7 +937,6 @@ BASX    DB 2,8
         DB "Basic48 "
 ;---------------------------------------
 TXTBUF  DS 32
-ENTRY   DS 32
 ;-------
 SPBU    DS 2
 
