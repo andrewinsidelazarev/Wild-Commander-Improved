@@ -1,16 +1,11 @@
+#pragma once
 // Блок параметров банка списка роликов (страница 10 WMF). Лежит в окне #C000,
 // в первой странице буфера за кэшем EVO (#C000..#FDFF): это окно одно и то же
 // во всех банках. Вызов — far_call(LIST_PAGE, LIST_FAR) из видеобанка. Текущий
 // ролик (кластер) и размер кадра банк берёт из копии полей AVI в AVI_FAR,
 // выбранный ролик (кластер и размер файла) кладёт туда же.
 
-// Кадр на экране: растяжение и матрица. В видеобанке это переменные HUD
-// (avi_controls.c) — они копируются в блок одним присваиванием.
-typedef struct
-{
-  u16 w, h;           // размер на экране
-  u32 ta, te;         // BITMAP_TRANSFORM_A/E
-} LIST_VIEW;
+#include "avi_shared.h"
 
 typedef struct
 {
@@ -31,3 +26,6 @@ typedef struct
 #define LIST_OP_FILE 2    // «Cannot display file»
 #define LIST_OP_MJPEG 3   // кодек по началу файла в fs_buf: chosen 0 — чужой
 #define LIST_OP_NOFT 4    // «No VDAC2 detected!»
+#define LIST_OP_FTINIT 5  // FT812 в режиме варианта code опции -mode: chosen 0 — нет
+                          // VDAC2, 1 — нет ответа после сброса, 2 — готов;
+                          // view.w, view.h — видимый размер экрана

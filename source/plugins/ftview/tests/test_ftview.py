@@ -47,7 +47,22 @@ AVI_FIELDS = {'_avi_pcm_rate': 2, '_avi_movi_start': 4, '_avi_movi_end': 8,
               '_avi_pcm_total': 28, '_avi_target': 32, '_avi_seek_pos': 36,
               '_avi_seek_frame': 40, '_avi_seek_audio': 44, '_avi_write': 48,
               '_avi_period': 52, '_avi_width': 56, '_avi_height': 58, '_avi_cluster': 60,
-              '_avi_size': 64}
+              '_avi_size': 64, '_avi_view_w': 68, '_avi_view_h': 70, '_avi_view_ta': 72,
+              '_avi_view_te': 76}
+
+
+def fit_view(width, height, screen=(1024, 768), half=False):
+    """avi_view банка изображений: кадр на экране режима (w, h, ta, te)."""
+    sw, sh = screen
+    ew = sw * 2 if half else sw
+    if height * ew > width * sh:
+        h, w = sh, width * sh // height
+    else:
+        w, h = ew, height * ew // width
+    if half:
+        w >>= 1
+    w, h = max(w, 1), max(h, 1)
+    return w, h, width * 256 // w, height * 256 // h
 
 
 def symbols(out, bank):
@@ -66,7 +81,7 @@ class Machine:
     порты GS читаются как #FF — карты нет.
     """
     def __init__(self, data=b'', *, out=None, chip=None, fail_read=None, space=0xFFC, bank='video', gs=None,
-                 spc=8, chain=None):
+                 spc=8, chain=None, screen=(1024,768)):
         out = out or OUT
         report=json.loads((out/'build.json').read_text())
         assert report['sha256']==hashlib.sha256((out/'FTVIEW.WMF').read_bytes()).hexdigest()
@@ -93,6 +108,9 @@ class Machine:
         self.cpu.set_input_callback(self.input)
         self.cpu.set_output_callback(self.output)
         self.set('_filesize',len(data),4)
+        # Экран режима FT812 (scr_w, scr_h кадра): по умолчанию 1024×768. В WC
+        # его ставит vdac2_init банка изображений, шлюз переносит в видеобанк.
+        self.cpu.set_memory_block(0xBFEE,struct.pack('<HH',*screen))
         # Файл на FAT32: цепочка кластеров (по умолчанию сплошная) и входы
         # ядра, которые плагин вызывает напрямую: CURIT #44A5 и GIPAG #44D7.
         # Страница WildDOS в окне #0000 (#6000 = #600B), SECBU — #3000.
@@ -158,7 +176,7 @@ class Machine:
         # а при повторном переключении — сохранённую страницу этого банка:
         # переменные банка изображений живут между вызовами far_call.
         # При API 79 общий кадр не копируется моделью: это обязан сделать Z80.
-        context=bytes(self.cpu.memory[0xBFE0:0xBFEE])
+        context=bytes(self.cpu.memory[0xBFE0:0xBFF2])
         self.pages[self.bank]=bytes(self.cpu.memory[0x8000:0xC000])
         for a in self.stubs:self.cpu.clear_breakpoint(a)
         self.bank=bank
@@ -171,6 +189,9 @@ class Machine:
         self.cpu.set_memory_block(0x8000,self.pages.get(bank, self.binary[offset:offset+16384]))
         self.cpu.memory[0x6002]=BANK_PAGE[bank]
         if preserve_context or (first and bank=='image'):self.cpu.set_memory_block(0xBFE0,context)
+        # Экран режима (scr_w, scr_h) у банка списка пишет ft_init_mode при
+        # входе в плагин, раньше любого вызова, который тест делает напрямую.
+        elif first and bank=='list':self.cpu.set_memory_block(0xBFEE,context[14:18])
         if first:self.preset_cluster()
         self.stubs={self.s[n]:n for n in STUBS if n in self.s}
         self.stubs.update(KERNEL_STUBS)
@@ -187,7 +208,14 @@ class Machine:
         if not self.list_model and '_avi_list' in self.s:
             self.stubs[self.s['_avi_list']] = '_avi_list'
 
+    # Есть ли VDAC2: TS_STATUS (порт #00AF) и регистр TS, номер которого он
+    # дал (#07AF), — 7 в битах 2..0. Без него ft_init_mode ничего не меняет.
+    vdac2 = False
+    options = {}   # PRM_PL: номер параметра -> вариант
+
     def input(self, port):
+        if port in (0x00AF, 0x07AF) and self.vdac2:
+            return 7
         if port & 255 in (0xBB, 0xB3):
             if not self.gs:
                 return 0xFF
@@ -207,6 +235,14 @@ class Machine:
 
     def set(self,name,value,size=1):
         self.cpu.set_memory_block(self.s[name],value.to_bytes(size,'little'))
+
+    def set_frame(self,width,height):
+        """Размер кадра и его вписывание в экран 1024×768 — как после разбора
+        заголовка банком изображений (avi_view)."""
+        self.set('_avi_width',width,2);self.set('_avi_height',height,2)
+        for name,value,size in zip(('_avi_view_w','_avi_view_h','_avi_view_ta','_avi_view_te'),
+                                   fit_view(width,height),(2,2,4,4)):
+            self.set(name,value,size)
 
     def output(self,port,value):
         """Исполняется настоящий SDK DMA-код; моделируются только порты TS.
@@ -317,6 +353,10 @@ class Machine:
             m.a,m.f=0,0x40
         elif m.a==0x2D:
             m.a,m.f=0,0x40  # _ANYK: ни одна клавиша не нажата
+        elif m.a==0x53:
+            # PRM_PL: номер параметра — в A' (ex af, af плагина); ответ — номер
+            # варианта из строки плагина в wc.ini, 0 — опций нет.
+            m.a=self.options.get(m._Z80State__alt_af[1],0)
         elif 0x10 <= m.a <= 0x1C:
             m.a,m.f=0,0x40
             # В покадровом тесте выходим после показа последнего кадра.
@@ -401,6 +441,7 @@ class Machine:
                     value=0xFF4
                 elif self.space==0xFFC:value-=self.inline_reserved()
             elif reg==0x309014:value=self.media_read
+            elif reg==0x302000:value=0x7C        # REG_ID: FT81x ответил после сброса
             else:value=0
             m.hl=value&0xFFFF
             if size==4:m.de=value>>16
@@ -593,6 +634,116 @@ class Files(unittest.TestCase):
             self.assertEqual(m.cpu.hl,0 if failure else m.s['_fs_buf']+512)
 
 
+# ft_modes SDK: f_mul, f_div, h_fporch, h_sync, h_bporch, h_visible,
+# v_fporch, v_sync, v_bporch, v_visible.
+FT_MODES = {3: (5, 1, 40, 128, 88, 800, 1, 4, 23, 600),
+            7: (8, 1, 24, 136, 160, 1024, 3, 6, 29, 768),
+            10: (7, 1, 24, 56, 124, 640, 1, 3, 38, 1024)}
+
+
+class ModeTests(unittest.TestCase):
+    """Опция -mode из wc.ini: режим FT812 (банк списка) и экран режима."""
+
+    def ft_init(self, option):
+        m=Machine(bank='list')
+        m.vdac2=True
+        m.cpu.set_memory_block(0xFE00,bytes(32))
+        m.cpu.memory[0xFE01]=5          # LIST_OP_FTINIT
+        m.cpu.memory[0xFE00+18]=option  # code: вариант опции (API 83)
+        m.cpu.hl=0xFE00
+        m.call('_far_entry')
+        return m
+
+    def test_default_is_the_mode_of_the_original(self):
+        # Без опции и по умолчанию (вариант 10) — режим 7 с регистрами прежнего
+        # vdac2_init: 1024×768@59, CLKSEL 8, PCLK 1; REG_FREQUENCY 64 МГц.
+        old={0x30202C:1344,0x302030:320,0x302038:24,0x30203C:160,0x302040:806,
+             0x302044:37,0x30204C:2,0x302050:8,0x302034:1024,0x302048:768,
+             0x30200C:64000000}
+        for option in (0,10):
+            with self.subTest(option=option):
+                m=self.ft_init(option)
+                regs=dict(m.regs)
+                self.assertEqual({r:regs[r] for r in old},old)
+                self.assertEqual([v for r,v in m.regs if r==0x302070],[0,1])   # PCLK
+                self.assertEqual(m.cpu.memory[0xFE00],2)
+                self.assertEqual(struct.unpack_from('<HH',bytes(m.cpu.memory[0xFE00+6:0xFE00+10])),
+                                 (1024,768))
+                self.assertEqual(struct.unpack_from('<HH',bytes(m.cpu.memory[0xBFEE:0xBFF2])),
+                                 (1024,768))
+
+    def test_modes_from_the_sdk_table(self):
+        # Варианты опции: 1 «10», 7 «3» (800×600@60, 40 МГц).
+        for option,mode in ((7,3),(1,10)):
+            with self.subTest(option=option):
+                fm,fd,hf,hs,hb,hv,vf,vs,vb,vv=FT_MODES[mode]
+                m=self.ft_init(option)
+                regs=dict(m.regs)
+                self.assertEqual((regs[0x30202C],regs[0x302030],regs[0x302034]),(hf+hs+hb+hv,hf+hs+hb,hv))
+                self.assertEqual((regs[0x302040],regs[0x302044],regs[0x302048]),(vf+vs+vb+vv,vf+vs+vb-1,vv))
+                self.assertEqual(regs[0x30200C],fm*8000000)
+                self.assertEqual(regs[0x302070],fd)
+                self.assertEqual(struct.unpack_from('<HH',bytes(m.cpu.memory[0xFE00+6:0xFE00+10])),(hv,vv))
+
+    def test_header_options(self):
+        # +260 заголовка: запись «mode» — длина 30, по умолчанию вариант 10
+        # («7»), 10 вариантов; 10, 13, 14 раньше 1 (WC сравнивает по началу).
+        header=(OUT/'FTVIEW.WMF').read_bytes()[:512]
+        rec=header[260:260+header[260]]
+        self.assertEqual((rec[0],rec[1],rec[2:6],rec[6]),(30,10,b'mode',10))
+        self.assertEqual(rec[7:].split(b'\0')[:10],
+                         [b'10',b'13',b'14',b'0',b'1',b'2',b'3',b'5',b'6',b'7'])
+        self.assertEqual(header[260+30],0)
+
+    def test_image_bank_takes_the_option(self):
+        # vdac2_init банка изображений: вариант -mode (API 83) -> банк списка
+        # через шлюз -> экран режима в кадре; режим 10 — бит 5 ft_state.
+        for option,screen,bit5 in ((7,(800,600),0),(1,(640,1024),0x20),(0,(1024,768),0)):
+            with self.subTest(option=option):
+                m=Machine(bank='image',screen=(0,0))
+                m.vdac2=True;m.options={1:option}
+                m.cpu.memory[0xBFED]=0
+                m.call('_vdac2_init')
+                self.assertEqual(m.cpu.a,1)
+                self.assertEqual(m.bank,'image')
+                self.assertEqual(struct.unpack_from('<HH',bytes(m.cpu.memory[0xBFEE:0xBFF2])),screen)
+                self.assertEqual(m.cpu.memory[0xBFED]&0x20,bit5)
+                self.assertEqual(m.get('_graphics_active'),1)
+
+    def test_no_vdac2_changes_nothing(self):
+        m=Machine(bank='list')
+        m.cpu.set_memory_block(0xFE00,bytes(32));m.cpu.memory[0xFE01]=5
+        m.cpu.hl=0xFE00;m.call('_far_entry')
+        self.assertEqual(m.cpu.memory[0xFE00],0)
+        self.assertEqual(m.regs,[])
+
+    def test_frame_fits_the_screen_of_the_mode(self):
+        # avi_view банка изображений против fit_view теста: 1024×768, 800×600,
+        # 640×480, режим 10 (точки вдвое шире), крайние пропорции.
+        for screen,half in (((1024,768),False),((800,600),False),((640,480),False),((640,1024),True)):
+            for width,height in ((512,384),(512,288),(320,240),(1,2047),(2047,1),(720,576)):
+                with self.subTest(screen=screen,frame=(width,height)):
+                    m=Machine(bank='image',screen=screen)
+                    m.cpu.memory[0xBFED]=0x20 if half else 0
+                    m.set('_avi_width',width,2);m.set('_avi_height',height,2)
+                    m.call('_avi_view')
+                    got=(m.get('_avi_view_w',2),m.get('_avi_view_h',2),
+                         m.get('_avi_view_ta',4),m.get('_avi_view_te',4))
+                    self.assertEqual(got,fit_view(width,height,screen,half))
+
+    def test_list_window_fits_the_screen(self):
+        # 1024×768 — прежнее окно 96..928 × 56..712, 17 строк; меньше — с полями.
+        # Выше 768 окно не растёт (буфер команд — на 17 строк), а стоит посередине.
+        for screen,want in (((1024,768),(96,928,56,712,17)),((800,600),(24,776,24,576,13)),
+                            ((640,480),(24,616,24,456,10)),((640,1024),(24,616,184,840,17)),
+                            ((800,748),(24,776,46,702,17)),((1024,938),(96,928,141,797,17))):
+            with self.subTest(screen=screen):
+                m=Machine(bank='list',screen=screen)
+                m.call('_list_geom')
+                self.assertEqual((m.get('_WX0',2),m.get('_WX1',2),m.get('_WY0',2),m.get('_WY1',2),
+                                  m.get('_ROWS')),want)
+
+
 class FatWalkTests(unittest.TestCase):
     def skip(self,chain,spc,sectors):
         data=bytes(i%251 for i in range(len(chain)*spc*512))
@@ -664,7 +815,7 @@ class PCMTests(unittest.TestCase):
             for paused in (0,1):
                 m=Machine()
                 cmdl=m.s['_hud_cmd']-128;end=0xBD00
-                m.set('_avi_width',512,2);m.set('_avi_height',384,2)
+                m.set_frame(512,384)
                 m.set('_avi_pcm_rate',22050,2);m.set('_pcm_gs',gs);m.set('_avi_paused',paused)
                 m.set('_hud_left',750,2)  # панель управления видна
                 m.cpu.memory[0xBFED]=0x81|5<<2
@@ -678,7 +829,7 @@ class PCMTests(unittest.TestCase):
         # кадра 1024×768, бит 20. Старший байт #08 бывает и у параметров
         # CMD_NUMBER (FT_OPT_RIGHTX), поэтому слово узнаём и по размеру.
         m=Machine()
-        m.set('_avi_width',512,2);m.set('_avi_height',384,2)
+        m.set_frame(512,384)
         m.call('_avi_hud_init');m.set('_hud_left',750,2)
         m.call('_avi_hud_build')
         hud=m.s['_hud_cmd'];n=m.get('_hud_len',2)//4
@@ -691,7 +842,7 @@ class PCMTests(unittest.TestCase):
         # текст CMD_TEXT) — только пока взведён hud_left или на паузе; кадр
         # показывается всегда.
         m=Machine()
-        m.set('_avi_width',512,2);m.set('_avi_height',384,2)
+        m.set_frame(512,384)
         m.set('_avi_total',4859,4);m.set('_avi_rate',25,4);m.set('_avi_scale',1,4)
         m.set('_avi_period',40000,4)
         m.call('_avi_hud_init');m.set('_hud_frame',0xFFFFFFFE,4)
@@ -710,7 +861,7 @@ class PCMTests(unittest.TestCase):
         # Время и полоса HUD считаются приращениями: сверяем с делением на
         # соседних кадрах, через границу минуты и после прыжков.
         m=Machine()
-        m.set('_avi_width',512,2);m.set('_avi_height',384,2)
+        m.set_frame(512,384)
         m.set('_avi_total',4859,4);m.set('_avi_rate',25,4);m.set('_avi_scale',1,4)
         m.set('_avi_period',40000,4)
         m.call('_avi_hud_init');m.set('_hud_frame',0xFFFFFFFE,4)
@@ -778,7 +929,8 @@ class PCMTests(unittest.TestCase):
 
     def test_bank_switch_copies_context_via_stack(self):
         m=Machine(bank='image')
-        context=struct.pack('<HHHIBB',0x5D00,0xCAFE,0xABCD,0x0123FF01,4,0)
+        # Весь кадр #BFE0..#BFF1: и признаки GS / VDAC2, и экран режима.
+        context=struct.pack('<HHHIBBBBHH',0x5D00,0xCAFE,0xABCD,0x0123FF01,4,0,1,0xA1,800,600)
         m.cpu.set_memory_block(0xBFE0,context)
         m.cpu.set_memory_block(0x5D00,b'\x00\x70')
         m.cpu.sp=0x5C00;m.cpu.pc=m.s['_wc_video_bank']
@@ -790,7 +942,7 @@ class PCMTests(unittest.TestCase):
             if m.bank=='video' and m.cpu.pc==entry:break
             if m.cpu.pc==0x6006:m.api()
         else:self.fail('Video bank entry not reached')
-        self.assertEqual(bytes(m.cpu.memory[0xBFE0:0xBFEC]),context)
+        self.assertEqual(bytes(m.cpu.memory[0xBFE0:0xBFF2]),context)
         self.assertEqual(m.cpu.sp,0x5D00)
         self.assertEqual(bytes(m.cpu.memory[0x5D00:0x5D02]),b'\x00\x70')
         self.assertEqual(m.cpu.memory[0x6002],0x92)

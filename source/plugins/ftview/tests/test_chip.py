@@ -372,7 +372,7 @@ class ChipTests(unittest.TestCase):
             chip.boot()
             for width,height in ((1,2047),(2047,1),(48,64)):
                 m=Machine(chip=chip)
-                m.set('_avi_width',width,2);m.set('_avi_height',height,2)
+                m.set_frame(width,height)
                 m.set('_avi_total',10,4);m.set('_avi_frame',1,4)
                 m.set('_avi_period',40000,4)
                 chip.write(0,b'\x00\xF8'*(width*height))

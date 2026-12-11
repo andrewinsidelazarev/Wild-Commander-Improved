@@ -11,15 +11,29 @@
 #include "avi_list.h"
 
 // Окно: рамка, строки списка. Имя — от WX0 + 28 до WX1 - 28: те же 16 точек
-// от краёв полосы выбора, что и слева.
-#define WX0 96
-#define WX1 928
-#define WY0 56
-#define WY1 712
+// от краёв полосы выбора, что и слева. Размер — по экрану режима (list_geom):
+// в 1024×768 окно 832×656 с 17 строками, на меньших экранах уже и ниже.
+// Экран режима — scr_w×scr_h кадра этого банка: его пишет ft_init_mode.
+u16 WX0, WX1, WY0, WY1;
+u8 ROWS;
 #define ROWH 32
-#define ROWS 17
 #define ROWY (WY0 + 56)
 #define NAME_PX (WX1 - WX0 - 56)
+
+// Окно списка на экране scr_w×scr_h: по ширине не больше 832 и с полями от 24
+// точек; по высоте не больше 656 (17 строк, как в 1024×768: на столько
+// рассчитан буфер команд окна LIST_CMD) посередине, с полями от 24 точек.
+#define LIST_H (56 + 17 * ROWH + 56)
+void list_geom()
+{
+  u16 w = scr_w - 48;
+  if (w > 832) w = 832;
+  WX0 = (scr_w - w) >> 1;
+  WX1 = WX0 + w;
+  WY0 = scr_h > LIST_H + 48 ? (scr_h - LIST_H) >> 1 : 24;
+  WY1 = scr_h - WY0;
+  ROWS = (WY1 - 56 - ROWY) / ROWH;
+}
 
 #define LIST_MAX 80
 // Имя в таблице — до NAME_MAX символов, при обрезке ещё «...» и ноль. Строка
@@ -276,7 +290,7 @@ bool list_show(LIST_SHARED *p, const char *msg)
   ft_BitmapSize(FT_BILINEAR, FT_BORDER, FT_BORDER, p->view.w, p->view.h);
   ft_BitmapTransformA(p->view.ta); ft_BitmapTransformE(p->view.te);
   ft_Begin(FT_BITMAPS);
-  ft_Vertex2ii((1024 - p->view.w) / 2, (768 - p->view.h) / 2, 0, 0);
+  ft_Vertex2ii((scr_w - p->view.w) / 2, (scr_h - p->view.h) / 2, 0, 0);
   ft_BitmapTransformA(256); ft_BitmapTransformE(256);
   // Окно затемняет кадр на 72 %: картинка видна, текст читается и на светлой.
   ft_ColorRGB(0, 0, 0); ft_ColorA(184);
@@ -284,7 +298,7 @@ bool list_show(LIST_SHARED *p, const char *msg)
   ft_Vertex2f(WX0 * 16, WY0 * 16); ft_Vertex2f(WX1 * 16, WY1 * 16);
   ft_ColorA(255); ft_ColorRGB(255, 255, 255);
   ft_Text(WX0 + 24, WY0 + 14, 28, 0, "Videos in this folder");
-  if (msg) ft_Text(512, 360, 28, FT_OPT_CENTERX, msg);
+  if (msg) ft_Text(scr_w >> 1, (scr_h >> 1) - 24, 28, FT_OPT_CENTERX, msg);
   else
   {
     // «номер/всего»: номер — вправо к косой черте, всего — за ней.
@@ -305,7 +319,7 @@ bool list_show(LIST_SHARED *p, const char *msg)
       ft_Text(WX0 + 28, ROWY + i * ROWH, 28, 0, le->name);
     }
     ft_ColorRGB(170, 170, 170);
-    ft_Text(512, WY1 - 36, 26, FT_OPT_CENTERX, "Up/Down select | Enter play | Esc back");
+    ft_Text(scr_w >> 1, WY1 - 36, 26, FT_OPT_CENTERX, "Up/Down select | Enter play | Esc back");
   }
   ft_Display(); ft_ccmd(FT_CCMD_SWAP);
   return fifo_flush() && fifo_wait(0xFFC);
@@ -339,6 +353,7 @@ void list_run(LIST_SHARED *p)
   bool ok, redraw;
   const char *msg = 0;
   u32 root;
+  list_geom();
   p->chosen = 0;
   list_count = list_sel = list_top = 0;
   wc_map_buffer(1);
@@ -462,9 +477,77 @@ void list_message(u8 op, u8 code)
   wc_api_u16(_RRESB, (u16)window);
 }
 
+// --- Режим FT812 ---------------------------------------------------------
+// Вариант n опции -mode из wc.ini (0 — в строке плагина нет опций) -> номер
+// ft_modes SDK; по умолчанию 7 (1024×768@59, как в исходном плагине: 64 МГц
+// из 8 МГц × 8). Режимы 4, 8, 9, 11, 12 (72 и 80 МГц) HDMI ядра не принимает.
+static const u8 mode_of_option[11] = {7, 10, 13, 14, 0, 1, 2, 3, 5, 6, 7};
+
+// Регистры — как ft_init SDK. Ожидания ID/CPURESET ограничены: неверный
+// статус VDAC2 не должен навечно оставлять WC внутри ft_init из старого SDK.
+// chosen: 0 — нет VDAC2 (ничего не изменено), 1 — нет ответа после сброса,
+// 2 — готов; view.w, view.h — видимый размер экрана.
+static void ft_init_mode(LIST_SHARED *p)
+{
+  u8 cmdl[12];
+  u16 tries = 0xFFFF;
+  u8 opt = p->code;
+  const FT_MODE *m = &ft_modes[mode_of_option[opt <= 10 ? opt : 0]];
+  p->chosen = 0;
+  if ((ts_rreg(TS_STATUS) & 7) != 7) return;
+  p->chosen = 1;           // видеосреда WC изменена с этого места
+  ft_cmd(FT_CMD_PWRDOWN);
+  ft_cmd(FT_CMD_ACTIVE);
+  ft_cmd(FT_CMD_SLEEP);
+  ft_cmd(FT_CMD_CLKEXT);
+  ft_cmdp(FT_CMD_CLKSEL, m->f_mul | 0x40);
+  ft_cmd(FT_CMD_ACTIVE);
+  ft_cmd(FT_CMD_RST_PULSE);
+  while (ft_rreg8(FT_REG_ID) != FT_ID || ft_rreg16(FT_REG_CPURESET))
+    if (!--tries || *(volatile u8*)_ABT) return;
+
+  ft_wreg8(FT_REG_PCLK, 0);
+  {
+    u16 h = m->h_fporch + m->h_sync + m->h_bporch;
+    u16 v = m->v_fporch + m->v_sync + m->v_bporch;
+    ft_wreg16(FT_REG_HCYCLE, h + m->h_visible);
+    ft_wreg16(FT_REG_HOFFSET, h);
+    ft_wreg16(FT_REG_HSYNC0, m->h_fporch);
+    ft_wreg16(FT_REG_HSYNC1, m->h_fporch + m->h_sync);
+    ft_wreg16(FT_REG_VCYCLE, v + m->v_visible);
+    ft_wreg16(FT_REG_VOFFSET, v - 1);
+    ft_wreg16(FT_REG_VSYNC0, m->v_fporch - 1);
+    ft_wreg16(FT_REG_VSYNC1, m->v_fporch + m->v_sync - 1);
+  }
+  p->view.w = scr_w = m->h_visible;
+  p->view.h = scr_h = m->v_visible;
+  ft_wreg16(FT_REG_HSIZE, m->h_visible);
+  ft_wreg16(FT_REG_VSIZE, m->v_visible);
+  // Системная частота режима (8 МГц × f_mul): по REG_FREQUENCY чип отсчитывает
+  // звук, видео CMD_PLAYVIDEO и свои таймеры, а не по настоящей частоте.
+  ft_wreg32(FT_REG_FREQUENCY, (u32)m->f_mul * 8000000UL);
+  ft_wreg8(FT_REG_SWIZZLE, 0);
+  ft_wreg8(FT_REG_PCLK_POL, 0);
+  ft_wreg8(FT_REG_CSPREAD, 0);
+  ft_ccmd_start(cmdl);
+  ft_ClearColorRGB(0, 0, 0);
+  ft_Clear(1, 1, 1);
+  ft_Display();
+  ft_write_dl(cmdl, 3);
+  ft_wreg8(FT_REG_DLSWAP, FT_DLSWAP_FRAME);
+  ft_wreg8(FT_REG_ADAPTIVE_FRAMERATE, 0);
+  ft_wreg32(FT_REG_GPIOX_DIR, 0x8000UL);
+  ft_wreg32(FT_REG_GPIOX, 0x9200UL);
+  ft_wreg8(FT_REG_PCLK, m->f_div);
+  // Плагин использует таймер WC, отдельные прерывания FT812 ему не нужны.
+  ft_wreg8(FT_REG_INT_EN, 0);
+  p->chosen = 2;
+}
+
 void far_entry(LIST_SHARED *p)
 {
-  if (p->op == LIST_OP_PICK) list_run(p);
+  if (p->op == LIST_OP_FTINIT) ft_init_mode(p);
+  else if (p->op == LIST_OP_PICK) list_run(p);
   else if (p->op == LIST_OP_MJPEG) p->chosen = buf_codec() != 0;
   else list_message(p->op, p->code);
 }

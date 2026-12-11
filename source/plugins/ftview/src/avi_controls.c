@@ -278,20 +278,24 @@ u16 avi_seconds(u32 frame)
   return frame * (avi_period / 1000) / 1000;
 }
 
+// Строка текста HUD: на 38 точек выше низа экрана режима (730 в 1024×768).
+u16 hud_ty;
 void avi_time(u16 x, u16 seconds)
 {
-  ft_Number(x, 730, 26, FT_OPT_RIGHTX, seconds / 60);
-  ft_Text(x, 730, 26, 0, ":");
-  ft_Number(x + 9, 730, 26, 2, seconds % 60);
+  ft_Number(x, hud_ty, 26, FT_OPT_RIGHTX, seconds / 60);
+  ft_Text(x, hud_ty, 26, 0, ":");
+  ft_Number(x + 9, hud_ty, 26, 2, seconds % 60);
 }
 
 // Постоянная часть HUD вычисляется один раз на файл: размер и масштаб
 // картинки, шаг полосы и полное время.
 u16 hud_bar, hud_total;
 u32 hud_unit;
-// Растяжение кадра на экран. Одной структурой: ту же картинку под окном
-// списка рисует банк списка, блок параметров получает копию (avi_list).
-LIST_VIEW hud_v;
+// Растяжение кадра на экран режима считает банк изображений при разборе
+// заголовка (avi_view в avi_index.c): в видеобанке нет места на деления.
+// Одной структурой: ту же картинку под окном списка рисует банк списка, блок
+// параметров получает копию (avi_list).
+#define hud_v avi.view
 #define hud_w hud_v.w
 #define hud_h hud_v.h
 #define hud_ta hud_v.ta
@@ -307,30 +311,9 @@ u8 hud_want()
 {
   return avi_paused + 1 | (avi_paused || hud_left ? 4 : 0);
 }
-// Кадр растягивается на экран с билинейной фильтрацией FT812: при нецелом
-// растяжении (2,39:1, маленькие ролики) ступеньки мягче. По руководству FT81x
-// такая точка рисуется за 1/4 такта вместо 1/16: кадр шириной до 1024 точек —
-// до 256 тактов на строку при бюджете не меньше 2048.
 void avi_hud_init()
 {
-  // Сначала выбираем ограничивающую сторону в 32 битах. Промежуточная
-  // высота узкого кадра могла переполнить u16; округлённая ширина 0 затем
-  // приводила к делению на ноль при расчёте матрицы. Минимум — один пиксель.
-  // Кадр вписывается во весь экран 1024×768, HUD рисуется поверх низа
-  // (кадр 4:3 512×384 — ровно вдвое на весь экран, 16:9 512×288 — 1024×576 по
-  // центру, HUD тогда на нижнем чёрном поле).
-  if ((u32)avi_height * 1024 > (u32)avi_width * 768)
-  {
-    hud_h = 768; hud_w = (u32)avi_width * 768 / avi_height;
-    if (!hud_w) hud_w = 1;
-  }
-  else
-  {
-    hud_w = 1024; hud_h = (u32)avi_height * 1024 / avi_width;
-    if (!hud_h) hud_h = 1;
-  }
-  hud_ta = (u32)avi_width * 256 / hud_w;
-  hud_te = (u32)avi_height * 256 / hud_h;
+  hud_ty = scr_h - 38;
   hud_unit = avi_total / 1000 + 1;
   hud_bar = avi_total / hud_unit;
   hud_total = avi_seconds(avi_total);
@@ -357,7 +340,7 @@ void avi_hud_build()
   ft_BitmapTransformA(hud_ta);
   ft_BitmapTransformE(hud_te);
   ft_Begin(FT_BITMAPS);
-  ft_Vertex2ii((1024 - hud_w) / 2, (768 - hud_h) / 2, 0, 0);
+  ft_Vertex2ii((scr_w - hud_w) / 2, (scr_h - hud_h) / 2, 0, 0);
   if (hud_want() & 4)
   {
     // Виджеты/шрифт не должны наследовать матрицу масштабирования видео.
@@ -366,27 +349,35 @@ void avi_hud_build()
     // полосе: белый текст читается и на светлой картинке.
     ft_ColorRGB(0, 0, 0); ft_ColorA(160);
     ft_Begin(FT_RECTS);
-    ft_Vertex2f(0, 700 * 16); ft_Vertex2f(1023 * 16, 767 * 16);
+    ft_Vertex2f(0, (hud_ty - 30) << 4); ft_Vertex2f((scr_w - 1) << 4, (scr_h - 1) << 4);
     ft_ColorA(255);
     ft_ColorRGB(255, 255, 255);
     hud_i_prog = ft_ccmdp + 3;
-    ft_Progress(24, 708, 976, 12, FT_OPT_FLAT, 0, hud_bar);
+    ft_Progress(24, hud_ty - 22, scr_w - 48, 12, FT_OPT_FLAT, 0, hud_bar);
     hud_i_min = ft_ccmdp + 3;
-    ft_Number(80, 730, 26, FT_OPT_RIGHTX, 0);
-    ft_Text(80, 730, 26, 0, ":");
+    ft_Number(80, hud_ty, 26, FT_OPT_RIGHTX, 0);
+    ft_Text(80, hud_ty, 26, 0, ":");
     hud_i_sec = ft_ccmdp + 3;
-    ft_Number(89, 730, 26, 2, 0);
-    avi_time(980, hud_total);
+    ft_Number(89, hud_ty, 26, 2, 0);
+    avi_time(scr_w - 44, hud_total);
     // Куда идёт звук. PCM8 без GS — номер этапа, на котором не загрузился
     // его драйвер (gs_stage: 1 — карты нет, 2..5 — ответ ПЗУ или драйвера).
+    // Узкий экран (640: режимы 0..2 и 10): полная подсказка шрифтом 26 —
+    // 408 точек, до текущего времени слева ~11. Там подсказка короткая
+    // (236), а метка звука — в строке времени, слева от длительности.
     if (avi_pcm_rate)
     {
-      ft_Text(988, 748, 26, FT_OPT_RIGHTX, pcm_gs ? "GS" : "FT812 GS");
-      if (!pcm_gs) ft_Number(992, 748, 26, 0, ft_state >> 2 & 7);
+      u16 x = scr_w < 800 ? scr_w - 68 : scr_w - 36;
+      u16 y = scr_w < 800 ? hud_ty : hud_ty + 18;
+      ft_Text(x, y, 26, FT_OPT_RIGHTX, pcm_gs ? "GS" : "FT812 GS");
+      if (!pcm_gs) ft_Number(x + 4, y, 26, 0, ft_state >> 2 & 7);
     }
-    ft_Text(512, 730, 26, FT_OPT_CENTERX,
-            avi_paused ? "Paused: Space play | Left/Right seek | Enter list | Esc exit" :
-                         "Space pause | Left/Right seek | Home restart | Enter list | Esc exit");
+    ft_Text(scr_w >> 1, hud_ty, 26, FT_OPT_CENTERX,
+            scr_w < 800 ?
+              (avi_paused ? "Paused: Space | Left/Right | Enter | Esc" :
+                            "Space | Left/Right | Home | Enter | Esc") :
+              (avi_paused ? "Paused: Space play | Left/Right seek | Enter list | Esc exit" :
+                            "Space pause | Left/Right seek | Home restart | Enter list | Esc exit"));
   }
   ft_Display(); ft_ccmd(FT_CCMD_SWAP);
   hud_len = ft_ccmdp << 2;
@@ -498,7 +489,7 @@ bool avi_seek(u32 target)
   {
     index_asked = 1;
     ft_ccmd_start(cmdl); ft_Dlstart(); ft_Clear(1, 1, 1);
-    ft_Text(512, 384, 29, FT_OPT_CENTER, "Building seek index...");
+    ft_Text(scr_w >> 1, scr_h >> 1, 29, FT_OPT_CENTER, "Building seek index...");
     ft_Display(); ft_ccmd(FT_CCMD_SWAP);
     if (!fifo_flush() || !fifo_wait(0xFFC)) return false;
   }
