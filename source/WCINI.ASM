@@ -675,7 +675,15 @@ SERNLOD CALL GENNAM,SRHDRN:RET Z
         LD A,1:OR A
         RET
 ;-------
-GENNAM  LD DE,LOBU+1
+; Claude - 2026-12-11 - begin
+; Опции строки (LOBULO) пишет только INIprm, когда в строке есть « -».
+; Без сброса строка без опций получала опции предыдущей строки с опциями,
+; и LOPTION раздавал по ним плагину значения схемы: MOUNTER.WMF без опций
+; за «CHKDSK.WMF -memory=1024 -cpu=14» получал 1024 КБ и 14 МГц, WPLAYER
+; 1.91 — shuffle. API 83 обещает 0, если опций в строке нет совсем.
+GENNAM  XOR A:LD (LOBULO),A
+; Claude - 2026-12-11 - end
+        LD DE,LOBU+1
         LD B,255
 GENA    LD A,(HL)
         CP ";":JR Z,GENEND

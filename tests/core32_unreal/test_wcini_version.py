@@ -87,6 +87,25 @@ def main():
     assert seen == ['FILEX.WMF', 'SETUP.WMF', 'SCRSAVER.WMF', 'TXTEDIT.WMF -highlight=auto'], seen
     seen = supl_lines(syms, b'\r[PLUGINS]\rFILEX.WMF\r\r\rSETUP.WMF\r\r')
     assert seen == ['FILEX.WMF', 'SETUP.WMF'], ('секция в конце файла', seen)
+    # Claude - 2026-12-11 - begin
+    # Опции строки GENNAM кладёт в LOBULO, LOPTION разбирает их по схеме
+    # плагина. Строка без опций не наследует опции предыдущей строки: до
+    # 2026-12-11 MOUNTER.WMF за «CHKDSK.WMF -memory=1024 -cpu=14» получал
+    # 1024 КБ и 14 МГц (стенд unreal-ng, таблица опций в странице #60).
+    cpu = machine()
+    lobulo, name = syms['WCINI.LOBULO'], syms['WCINI.LOBU'] + 1
+    for line, options in ((b'CHKDSK.WMF -memory=1024 -cpu=14\r', b'-memory=1024-cpu=14'),
+                          (b'MOUNTER.WMF\r', b''),
+                          (b'TAPM.WMF -cpu=7; loading:real\r', b'-cpu=7'),
+                          (b'SETIME.WMF; memory:128/512/1024/auto\r', b'')):
+        cpu.set_memory_block(0x0100, line + b'\0')
+        cpu.hl = 0x0100
+        invoke(cpu, syms['WCINI.GENNAM'])
+        got = bytes(cpu.memory[lobulo:lobulo + 64]).split(b'\0')[0]
+        assert got == options, (line, got)
+        plugin = bytes(cpu.memory[name:name + 16]).split(b'\0')[0]
+        assert plugin == line.split(b' ')[0].split(b';')[0].split(b'\r')[0], (line, plugin)
+    # Claude - 2026-12-11 - end
     plugin_lines = b'[PLUGINS]\rFILEX.WMF\rTXTEDIT.WMF -highlight=auto\r'
     # Comments force multiple actual LOAD512 calls and exercise the loader's
     # sector boundaries while plugin arguments must survive normalization.
