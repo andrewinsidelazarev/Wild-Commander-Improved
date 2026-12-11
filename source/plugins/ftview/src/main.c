@@ -12,7 +12,9 @@
 
 #include <build_id.h>
 #include <wc_api.c>
+// Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
 #include "avi_list.h"
+// Андрей Карпов (andykarpov) - 2026-12-09 - end
 #if !defined(FTVIEW_VIDEO_BANK) && !defined(FTVIEW_LIST_BANK)
 #include <esp32.c>
 #endif
@@ -77,6 +79,7 @@ __at (0xBFEB) u8 call_type;
 __at (0xBFEC) u8 gs_loaded;
 // Для AVI VDAC2 инициализирует банк изображений: state_ft в битах 0..1,
 // биты 2..4 — этап отказа загрузки GS (gs_stage, 0 — драйвер работает),
+// Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
 // бит 5 — точки режима вдвое шире своей высоты (режим 10),
 // бит 7 — видеосреда WC уже изменена и требует восстановления.
 __at (0xBFED) u8 ft_state;
@@ -103,6 +106,7 @@ void far_call(u8 page, void *param) __naked
     jp _far_gate
   __endasm;
 }
+// Андрей Карпов (andykarpov) - 2026-12-09 - end
 
 // Признак неудачной загрузки текущего файла. Сбрасывается при входе в плагин;
 // нужен для общего выхода в WC после ошибки чтения, формата или сопроцессора.
@@ -170,12 +174,14 @@ bool fifo_send(u8 *data, u16 count)
   {
     // Ждём места для всей порции. Повторное чтение SPACE с маской могло
     // превратить код ошибки 0xFFF в допустимые 0xFFC между двумя опросами.
+    // Андрей Карпов (andykarpov) - 2026-12-10 - begin (PR #12)
     // Порция — не больше половины FIFO: пока CMD_LOADIMAGE (CMD_INFLATE)
     // читает свои данные, её 12 (8) байт остаются в FIFO, и SPACE не
     // поднимается выше 0xFF0. Ожидание 0xFFC здесь кончалось таймаутом на
     // любом файле длиннее одной порции: «Cannot display file» на JPEG
     // больше ~4 КиБ (на плате FT812, SPACE 0xFF0).
     u16 part = min(padded, 0x800);
+    // Андрей Карпов (andykarpov) - 2026-12-10 - end
     if (!fifo_wait(part)) return false;
     // OTIR тратит 21 такт Z80 на байт: при штатных 7 МГц WC этого мало
     // для AVI около 380 КБ/с, и звуковое кольцо повторяет старые сэмплы.
@@ -333,6 +339,7 @@ const WC_TX_WINDOW err_size =
 #endif
 
 // --- FT812 --------------------------------
+// Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
 // FT812 настраивает банк списка (ft_init_mode в avi_list.c: таблица режимов
 // SDK сюда не помещается) в режиме опции -mode из wc.ini (wc_h.c). Блок
 // параметров — в первой странице буфера, она отображается здесь.
@@ -349,6 +356,7 @@ bool vdac2_init()
   scr_h = LIST_FAR->view.h;
   if (scr_w == 640 && scr_h == 1024) ft_state |= 0x20;
   return LIST_FAR->chosen == 2;
+// Андрей Карпов (andykarpov) - 2026-12-09 - end
 }
 
 bool esp_init()
@@ -494,8 +502,10 @@ void show_jpg_png(u8 is_jpg)
   }
   if (!fifo_wait(0xFFC)) return;
   ft_Begin(FT_BITMAPS);
+  // Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
   ft_Vertex2ii((scr_w - min(scr_w, image_x)) >> 1,
               (scr_h - min(scr_h, image_y)) >> 1, 0, 0);
+  // Андрей Карпов (andykarpov) - 2026-12-09 - end
   ft_Display();
   ft_ccmd(FT_CCMD_SWAP);
   if (fifo_flush()) fifo_wait(0xFFC);
@@ -520,8 +530,10 @@ void show_dxp()
   o = (u32)d->xs * ((u32)d->ys >> 2);
   if (o > 0x80000UL || (!d->type && sz != o * 2))
   { view_failed = 1; return; }
+  // Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
   xo = (scr_w - min(scr_w, d->xs)) >> 1;
   yo = (scr_h - min(scr_h, d->ys)) >> 1;
+  // Андрей Карпов (andykarpov) - 2026-12-09 - end
   wc_vmode(0x87);
 
   ft_ccmd_start(cmdl);
@@ -632,7 +644,9 @@ void show_dls()
 void show_avi()
 {
   wc_video_clock(1);
+  // Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
   // REG_FREQUENCY — частота режима, её ставит ft_init_mode (банк списка).
+  // Андрей Карпов (andykarpov) - 2026-12-09 - end
   avi_first();
   do
   {
@@ -649,6 +663,7 @@ void show_avi()
     if (!avi_mjpeg()) { view_failed = VIEW_CODEC; return; }
 
     wc_vmode(0x87);
+    // Андрей Карпов (andykarpov) - 2026-12-09 - здесь удалено (PR #11)
     avi_restart(true);
   } while (avi_switch && !view_failed);
 }
@@ -863,11 +878,13 @@ void main_dispatch()
   {
     gs_loaded = gs_boot();
     graphics_active = 0;
+    // Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
     ft_state = gs_stage << 2;   // vdac2_init добавляет бит 5
     {
       u8 ft = vdac2_init() ? 1 : 2;
       ft_state |= ft;
     }
+    // Андрей Карпов (andykarpov) - 2026-12-09 - end
     if (graphics_active) ft_state |= 0x80;
     wc_video_bank();
   }

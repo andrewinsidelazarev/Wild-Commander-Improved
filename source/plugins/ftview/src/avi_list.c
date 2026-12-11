@@ -11,6 +11,7 @@
 #include "avi_list.h"
 
 // Окно: рамка, строки списка. Имя — от WX0 + 28 до WX1 - 28: те же 16 точек
+// Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
 // от краёв полосы выбора, что и слева. Размер — по экрану режима (list_geom):
 // в 1024×768 окно 832×656 с 17 строками, на меньших экранах уже и ниже.
 // Экран режима — scr_w×scr_h кадра этого банка: его пишет ft_init_mode.
@@ -35,6 +36,7 @@ void list_geom()
   ROWS = (WY1 - 56 - ROWY) / ROWH;
 }
 
+// Андрей Карпов (andykarpov) - 2026-12-09 - end
 #define LIST_MAX 80
 // Имя в таблице — до NAME_MAX символов, при обрезке ещё «...» и ноль. Строка
 // окна вмещает ~72 строчных или ~57 заглавных букв: обычное имя упирается в
@@ -290,7 +292,9 @@ bool list_show(LIST_SHARED *p, const char *msg)
   ft_BitmapSize(FT_BILINEAR, FT_BORDER, FT_BORDER, p->view.w, p->view.h);
   ft_BitmapTransformA(p->view.ta); ft_BitmapTransformE(p->view.te);
   ft_Begin(FT_BITMAPS);
+  // Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
   ft_Vertex2ii((scr_w - p->view.w) / 2, (scr_h - p->view.h) / 2, 0, 0);
+  // Андрей Карпов (andykarpov) - 2026-12-09 - end
   ft_BitmapTransformA(256); ft_BitmapTransformE(256);
   // Окно затемняет кадр на 72 %: картинка видна, текст читается и на светлой.
   ft_ColorRGB(0, 0, 0); ft_ColorA(184);
@@ -298,7 +302,9 @@ bool list_show(LIST_SHARED *p, const char *msg)
   ft_Vertex2f(WX0 * 16, WY0 * 16); ft_Vertex2f(WX1 * 16, WY1 * 16);
   ft_ColorA(255); ft_ColorRGB(255, 255, 255);
   ft_Text(WX0 + 24, WY0 + 14, 28, 0, "Videos in this folder");
+  // Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
   if (msg) ft_Text(scr_w >> 1, (scr_h >> 1) - 24, 28, FT_OPT_CENTERX, msg);
+  // Андрей Карпов (andykarpov) - 2026-12-09 - end
   else
   {
     // «номер/всего»: номер — вправо к косой черте, всего — за ней.
@@ -319,7 +325,9 @@ bool list_show(LIST_SHARED *p, const char *msg)
       ft_Text(WX0 + 28, ROWY + i * ROWH, 28, 0, le->name);
     }
     ft_ColorRGB(170, 170, 170);
+    // Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
     ft_Text(scr_w >> 1, WY1 - 36, 26, FT_OPT_CENTERX, "Up/Down select | Enter play | Esc back");
+    // Андрей Карпов (andykarpov) - 2026-12-09 - end
   }
   ft_Display(); ft_ccmd(FT_CCMD_SWAP);
   return fifo_flush() && fifo_wait(0xFFC);
@@ -353,7 +361,9 @@ void list_run(LIST_SHARED *p)
   bool ok, redraw;
   const char *msg = 0;
   u32 root;
+  // Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
   list_geom();
+  // Андрей Карпов (andykarpov) - 2026-12-09 - end
   p->chosen = 0;
   list_count = list_sel = list_top = 0;
   wc_map_buffer(1);
@@ -477,6 +487,7 @@ void list_message(u8 op, u8 code)
   wc_api_u16(_RRESB, (u16)window);
 }
 
+// Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
 // --- Режим FT812 ---------------------------------------------------------
 // Вариант n опции -mode из wc.ini (0 — в строке плагина нет опций) -> номер
 // ft_modes SDK; по умолчанию 7 (1024×768@59, как в исходном плагине: 64 МГц
@@ -548,6 +559,7 @@ void far_entry(LIST_SHARED *p)
 {
   if (p->op == LIST_OP_FTINIT) ft_init_mode(p);
   else if (p->op == LIST_OP_PICK) list_run(p);
+// Андрей Карпов (andykarpov) - 2026-12-09 - end
   else if (p->op == LIST_OP_MJPEG) p->chosen = buf_codec() != 0;
   else list_message(p->op, p->code);
 }

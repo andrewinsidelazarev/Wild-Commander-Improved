@@ -107,7 +107,7 @@ DMA_C   EQU #27AF
 ;-------
         DB 0
 ;-------
-; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin (PR #15)
 ; TAPM 0.69 KOSHI (zx-evo ee7de01, только бинарник): не больше 512 КБ
         DW #0000,#0008; MAX SIZE (0.68: #000C)
 ; Андрей Карпов (andykarpov) - 2026-12-10 - end
@@ -208,7 +208,7 @@ MAIN    EI:HALT:XOR A:CALL YN,CURSOR
         LD A,#FF:CALL YN:JP NZ,EXIT
 ;-------
 LGO     LD A,SPAGE,(PAGG),A
-; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin (PR #15)
 ; 0.69: грузится столько страниц, сколько занимает файл:
 ; B = (размер + #3FFF) / #4000, размер в DADE:DAHL
         LD HL,(DAHL),DE,(DADE)

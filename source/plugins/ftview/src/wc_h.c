@@ -26,6 +26,7 @@ static const WC_HDR hdr =
   /* +160 0x00               */   "",
   /* +161 Max file size      */   0xFFFFFFFF,
   /* +165 Plugin name        */   "FT812 Viewer",
+  // Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
   /* +197 Starting condition */   SC_EXT,   // только по расширению: это просмотрщик, в F10 ему делать нечего
   /* +198 -reserved-         */   {0},
   /* +260 Options of wc.ini  */   {
@@ -36,4 +37,5 @@ static const WC_HDR hdr =
   // (mode_of_option в avi_list.c).
   /*                         */     30, 10, 'm', 'o', 'd', 'e', 10, '1', '0', 0, '1', '3', 0, '1', '4', 0, '0', 0, '1', 0, '2', 0, '3', 0, '5', 0, '6', 0, '7', 0, 0
   /*                         */   }
+  // Андрей Карпов (andykarpov) - 2026-12-09 - end
 };

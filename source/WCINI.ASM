@@ -1064,7 +1064,7 @@ IVDn    DB "none    "
 ;---------------------------------------
 PLresJP PUSH BC:CALL MNG8_PL
         POP BC:JP (HL)
-; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin (PR #13)
 ; #6026: адрес таблицы API (FUX), как в WC 1.11 KOSHI: его плагины (WPLAYER,
 ; TXTEDIT) берут из неё адреса процедур для прямого вызова.
         DW @FUX

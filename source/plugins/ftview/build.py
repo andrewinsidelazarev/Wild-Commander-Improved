@@ -148,7 +148,9 @@ def build(out):
         for name, addr in {'_fs_buf':0xC000, '_ret_sp':0xBFE0, '_ret_ix':0xBFE2,
                            '_ret_iy':0xBFE4, '_filesize':0xBFE6, '_file_ext':0xBFEA,
                            '_call_type':0xBFEB, '_gs_loaded':0xBFEC, '_ft_state':0xBFED,
+                           # Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
                            '_scr_w':0xBFEE, '_scr_h':0xBFF0,
+                           # Андрей Карпов (andykarpov) - 2026-12-09 - end
                            '_wc_video_bank':0xBF80, **({'_hud_cmd':0xBB80} if number == 9 else {})}.items():
             assert symbols[name] == addr, (bank,name,symbols[name])
         for name,(addr,size) in layout.items():
@@ -168,11 +170,13 @@ def build(out):
             elif name == '_HEADER0':
                 assert size == 6
             elif name.startswith('_BANKSWITCH'):
+                # Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
                 assert size == 70
             else:
                 raise AssertionError(('Unexpected nonempty section',bank,name,addr,size))
         ih = IntelHex(str(out/bank/'ftview.hex'))
         assert ih.minaddr() == 0x8000 and ih.maxaddr() == 0xBFC5
+                # Андрей Карпов (andykarpov) - 2026-12-09 - end
         assert all(a < 0xBD00 or 0xBF80 <= a <= 0xBFC5 for a in ih.addresses())
         # WMF читает полезную нагрузку секторными блоками в порядке таблицы.
         # Полная страница содержит также закреплённый шлюз около её конца.
@@ -185,10 +189,12 @@ def build(out):
                           map_sha256=hashlib.sha256((out/bank/'ftview.map').read_bytes()).hexdigest())
     # До CALL API 79 шлюзы должны совпадать побайтно. После переключения
     # исполняется JP main_dispatch, связанный уже с адресами видеобанка.
+    # Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
     # far_gate целиком одинаков: переключение идёт посреди его кода.
     for other in payloads[1:]:
         assert payloads[0][0x3F80:0x3FA5] == other[0x3F80:0x3FA5]
         assert payloads[0][0x3FA7:0x3FC6] == other[0x3FA7:0x3FC6]
+    # Андрей Карпов (andykarpov) - 2026-12-09 - end
         # Вход #8003 ведёт в far_entry своего банка.
         assert payloads[0][3] == other[3] == 0xC3
     run([compiler,*common,*inc,'-DN_BLK0=32','-DN_BLK9=32','-DN_BLK10=32',

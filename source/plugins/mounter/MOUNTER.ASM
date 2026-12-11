@@ -1,6 +1,6 @@
 ;TR-DOS MOUNTER v1.65
 ;(C) KOSHI/MGN 2026
-; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin (PR #17)
 ; TR-DOS Mounter 1.65 KOSHI. Исходник 1.64 (zx-evo 4cd2b81, plugins/mounter),
 ; переведённый в синтаксис sjasmplus (karabas-wc tools/koshi2sjasm.py), с
 ; правками 1.65, восстановленными по его бинарнику (zx-evo 19c128b, исходник не
@@ -48,7 +48,7 @@ NVRAMRW EQU #BFF7 ;reg read/write
 NVh10 EQU #10
 NV29AF EQU #B0
 ;-------
-; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin (PR #17)
         INCLUDE "../../PHYSICAL_MEMORY_MAP.ASM"
 RAMD EQU WC_PHYS_MOUNTER_FIRST
 RAMDE EQU WC_PHYS_MOUNTER_END
@@ -800,7 +800,7 @@ CHECK LD C,(IX+29)
         LD A,(HL) : LD (MCZ),A
         LD A,C
 
-; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin (PR #17)
 ; номера носителей WC Improved (у KOSHI 1.64: 0 SD(ZC), 1 / 2 Nemo, 5 SD2(ZC))
 ;0 - IDEnemoMaster
 ;1 - SD(ZC)
@@ -983,7 +983,7 @@ ZITZ DB %11111110
         DB %11111011
         DB %11110111
 ;-------
-; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin (PR #17)
 CHE DB 1 ;0-NemoMaster
         DB 3 ;1-SD1zc
         NOP ;2-SDngs
@@ -1061,7 +1061,7 @@ EMU2 EQU EMU+#4000
         ORG EMU2+#4000
         INCBIN "MN3O.CCB"
 ;---------------------------------------
-; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin (PR #17)
 MOUNTER_END
         SAVEBIN "MOUNTER.WMF",0,MOUNTER_END
 ; Андрей Карпов (andykarpov) - 2026-12-10 - end

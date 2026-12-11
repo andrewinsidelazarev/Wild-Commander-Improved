@@ -612,7 +612,7 @@ if ((Get-Item -LiteralPath $TxtHexOutput).Length -gt (512 + 0x2800)) {
 if ($LASTEXITCODE -ne 0) { throw 'TXT/HEX viewer machine regression tests failed.' }
 # Codex - 2026-07-17 - end
 
-# Андрей Карпов (andykarpov) - 2026-12-10 - begin
+# Андрей Карпов (andykarpov) - 2026-12-10 - begin (PR #15)
 # TAPM 0.69 собирается из исходника: 0.68 KOSHI с правками 0.69, восстановленными
 # по его бинарнику (zx-evo ee7de01, исходник не опубликован). Сборка побайтно
 # равна его TAPM.WMF 0.69. Тест исполняет загрузку файла по страницам.
@@ -854,7 +854,7 @@ if (-not (Test-Path -LiteralPath $FileCrOutput -PathType Leaf)) {
 }
 # Claude - 2026-12-06 - end
 
-# Андрей Карпов (andykarpov) - 2026-12-10 - begin
+# Андрей Карпов (andykarpov) - 2026-12-10 - begin (PR #17)
 # MOUNTER собирается из исходника KOSHI (переведён в синтаксис sjasmplus,
 # правки 1.65 восстановлены по его бинарнику); без правок Improved он даёт
 # побайтно его MOUNTER.WMF 1.65. Тест сверяет заголовок, блоки файла, правки

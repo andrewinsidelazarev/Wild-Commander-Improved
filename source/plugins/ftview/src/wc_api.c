@@ -40,6 +40,7 @@ void wc_map_buffer(u8 page) __sdcccall(1) __naked
   __endasm;
 }
 
+// Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
 // PRM_PL (API 83): номер (1..10) варианта параметра n (1..8) из заголовка
 // (+260), который выбрала строка плагина в wc.ini; вариант по умолчанию, если
 // в строке другие опции; 0 — если опций нет совсем.
@@ -53,6 +54,7 @@ u8 wc_param(u8 n) __sdcccall(1) __naked
   __endasm;
 }
 
+// Андрей Карпов (andykarpov) - 2026-12-09 - end
 bool wc_api__bool(u8 a) __sdcccall(0) __naked
 {
   a;  // to avoid SDCC warning

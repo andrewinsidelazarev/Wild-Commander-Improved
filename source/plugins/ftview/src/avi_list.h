@@ -1,11 +1,15 @@
+// Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
 #pragma once
+// Андрей Карпов (andykarpov) - 2026-12-09 - end
 // Блок параметров банка списка роликов (страница 10 WMF). Лежит в окне #C000,
 // в первой странице буфера за кэшем EVO (#C000..#FDFF): это окно одно и то же
 // во всех банках. Вызов — far_call(LIST_PAGE, LIST_FAR) из видеобанка. Текущий
 // ролик (кластер) и размер кадра банк берёт из копии полей AVI в AVI_FAR,
 // выбранный ролик (кластер и размер файла) кладёт туда же.
 
+// Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
 #include "avi_shared.h"
+// Андрей Карпов (andykarpov) - 2026-12-09 - end
 
 typedef struct
 {
@@ -26,6 +30,8 @@ typedef struct
 #define LIST_OP_FILE 2    // «Cannot display file»
 #define LIST_OP_MJPEG 3   // кодек по началу файла в fs_buf: chosen 0 — чужой
 #define LIST_OP_NOFT 4    // «No VDAC2 detected!»
+// Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
 #define LIST_OP_FTINIT 5  // FT812 в режиме варианта code опции -mode: chosen 0 — нет
                           // VDAC2, 1 — нет ответа после сброса, 2 — готов;
                           // view.w, view.h — видимый размер экрана
+// Андрей Карпов (andykarpov) - 2026-12-09 - end

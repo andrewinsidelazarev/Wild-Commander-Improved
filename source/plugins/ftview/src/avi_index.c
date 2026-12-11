@@ -983,6 +983,7 @@ bool avi_probe()
          avi_bytes <= AVI_RESULT / 2;
 }
 
+// Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
 // Кадр на экране режима (после разбора: размер из avih). Видеобанку на эти
 // деления не хватает места.
 // Кадр растягивается на экран с билинейной фильтрацией FT812: при нецелом
@@ -1015,6 +1016,7 @@ void avi_view()
   avi.view.te = (u32)avi_height * 256 / avi.view.h;
 }
 
+// Андрей Карпов (andykarpov) - 2026-12-09 - end
 void far_entry(AVI_SHARED *p)
 {
   view_failed = 0;
@@ -1029,7 +1031,9 @@ void far_entry(AVI_SHARED *p)
     index_state = 0;
     avi = *p;
     avi.ok = avi_probe();
+    // Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
     if (avi_width && avi_height) avi_view();
+    // Андрей Карпов (andykarpov) - 2026-12-09 - end
     if (view_failed) avi.ok = 2;
     *p = avi;
   }

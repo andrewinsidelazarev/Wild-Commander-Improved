@@ -278,6 +278,7 @@ u16 avi_seconds(u32 frame)
   return frame * (avi_period / 1000) / 1000;
 }
 
+// Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
 // Строка текста HUD: на 38 точек выше низа экрана режима (730 в 1024×768).
 u16 hud_ty;
 void avi_time(u16 x, u16 seconds)
@@ -285,17 +286,20 @@ void avi_time(u16 x, u16 seconds)
   ft_Number(x, hud_ty, 26, FT_OPT_RIGHTX, seconds / 60);
   ft_Text(x, hud_ty, 26, 0, ":");
   ft_Number(x + 9, hud_ty, 26, 2, seconds % 60);
+// Андрей Карпов (andykarpov) - 2026-12-09 - end
 }
 
 // Постоянная часть HUD вычисляется один раз на файл: размер и масштаб
 // картинки, шаг полосы и полное время.
 u16 hud_bar, hud_total;
 u32 hud_unit;
+// Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
 // Растяжение кадра на экран режима считает банк изображений при разборе
 // заголовка (avi_view в avi_index.c): в видеобанке нет места на деления.
 // Одной структурой: ту же картинку под окном списка рисует банк списка, блок
 // параметров получает копию (avi_list).
 #define hud_v avi.view
+// Андрей Карпов (andykarpov) - 2026-12-09 - end
 #define hud_w hud_v.w
 #define hud_h hud_v.h
 #define hud_ta hud_v.ta
@@ -311,9 +315,11 @@ u8 hud_want()
 {
   return avi_paused + 1 | (avi_paused || hud_left ? 4 : 0);
 }
+// Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
 void avi_hud_init()
 {
   hud_ty = scr_h - 38;
+// Андрей Карпов (andykarpov) - 2026-12-09 - end
   hud_unit = avi_total / 1000 + 1;
   hud_bar = avi_total / hud_unit;
   hud_total = avi_seconds(avi_total);
@@ -340,7 +346,9 @@ void avi_hud_build()
   ft_BitmapTransformA(hud_ta);
   ft_BitmapTransformE(hud_te);
   ft_Begin(FT_BITMAPS);
+  // Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
   ft_Vertex2ii((scr_w - hud_w) / 2, (scr_h - hud_h) / 2, 0, 0);
+  // Андрей Карпов (andykarpov) - 2026-12-09 - end
   if (hud_want() & 4)
   {
     // Виджеты/шрифт не должны наследовать матрицу масштабирования видео.
@@ -349,6 +357,7 @@ void avi_hud_build()
     // полосе: белый текст читается и на светлой картинке.
     ft_ColorRGB(0, 0, 0); ft_ColorA(160);
     ft_Begin(FT_RECTS);
+    // Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
     ft_Vertex2f(0, (hud_ty - 30) << 4); ft_Vertex2f((scr_w - 1) << 4, (scr_h - 1) << 4);
     ft_ColorA(255);
     ft_ColorRGB(255, 255, 255);
@@ -378,6 +387,7 @@ void avi_hud_build()
                             "Space | Left/Right | Home | Enter | Esc") :
               (avi_paused ? "Paused: Space play | Left/Right seek | Enter list | Esc exit" :
                             "Space pause | Left/Right seek | Home restart | Enter list | Esc exit"));
+    // Андрей Карпов (andykarpov) - 2026-12-09 - end
   }
   ft_Display(); ft_ccmd(FT_CCMD_SWAP);
   hud_len = ft_ccmdp << 2;
@@ -489,7 +499,9 @@ bool avi_seek(u32 target)
   {
     index_asked = 1;
     ft_ccmd_start(cmdl); ft_Dlstart(); ft_Clear(1, 1, 1);
+    // Андрей Карпов (andykarpov) - 2026-12-09 - begin (PR #11)
     ft_Text(scr_w >> 1, scr_h >> 1, 29, FT_OPT_CENTER, "Building seek index...");
+    // Андрей Карпов (andykarpov) - 2026-12-09 - end
     ft_Display(); ft_ccmd(FT_CCMD_SWAP);
     if (!fifo_flush() || !fifo_wait(0xFFC)) return false;
   }
