@@ -18,7 +18,14 @@
 ;   #11 Improved — другой формат, WMF_FORMAT.ASM);
 ; - адреса процедур из таблицы API (#6026) берутся, только если она там есть;
 ;   иначе вызовы идут через #6006, как в 1.81;
-; - выравнивание "DS 256-0+(($)&255)" его компилятора = DS 256-(($)&255).
+; - выравнивание "DS 256-0+(($)&255)" его компилятора = DS 256-(($)&255);
+; - (2026-12-11) SECBU (512 байт) в основной странице, не в #5D00 (системная
+;   страница WC); окно Loading берёт из неё путь через окно #C000, распаковщик
+;   Hrust 2.1 перенесён в резидент и работает из SECBU;
+; - (2026-12-11) чистка буфера за файлом: файл от 64 КБ не трогается (старшее
+;   слово размера), чистится вперёд от LOBU+размер до #FFFF включительно;
+; - (2026-12-11) режим плей листа по умолчанию forward (у KOSHI в схеме
+;   wc.ini shuffle, встроенное значение forward).
 ; Нужен WC Improved от v1.11i-2026-12-10: резидент вызова #6028 (PR #6). API 82
 ; (индикатор в плей листе) есть в WC с таблицей в #6026, в прежнем он пуст.
 ; Блоки кода лежат в файле по адресам ORG, поэтому образ собирается в 64K
@@ -130,7 +137,7 @@ PAR1 DB PAR2-PAR1 ;Structure size
         DB "all",0
         DB "one",0
 PAR2 DB PAR3-PAR2
-        DB 3 ;Default option
+        DB 1 ;Default option (Andrey Karpov 2026-12-11: forward, as Mstep and 1.81; KOSHI 3 = shuffle)
         DB "mode"
         DB 3 ;Options count
         DB "forward",0
@@ -222,11 +229,10 @@ PT2PL EQU #0A0C
 FMPL EQU #0743
 VTPL EQU #086E
 ;-------
-SECBU EQU #5D00 ;512b
 LOBU EQU #A000
 FNAME EQU LOBU-MDW
 ;---------------------------------------
-WP333 LD (DAIX),IX : LD E,1
+WP333 LD (DAIX),IX : LD (DADE+2),DE : LD E,1 ;Andrey Karpov 2026-12-11: the high word of the size kept
         LD (SSTAT),A : CP F10flg : CALL Z,LOADtest
         EX AF,AF' : LD (EXTNUM),A ;    file EXT number (0-31)
         LD (DADE),HL ;         file size [DE,HL]
@@ -270,8 +276,17 @@ NEW CALL NP6 : CALL NP06
 NORMIS LD B,16+32 : LD HL,LOBU : CALL LOAD512
         LD B,32 : CALL LOAD512
 
-        LD HL,#6000 : LD DE,(DADE) : OR A : SBC HL,DE : JR C,SIMRON : JR Z,SIMRON ;1.91: clear the buffer after the file
-        LD B,H : LD C,L : LD HL,#0001 : LD DE,#0000 : LD (HL),0 : LDDR
+; Андрей Карпов (andykarpov) - 2026-12-11 - begin
+; 1.91: буфер чистится за концом файла. У KOSHI проверялось только младшее
+; слово размера (файл от 64 КБ затирался), а LDDR шёл от #0001 вниз через
+; #0000 и #FFFF и не трогал первый байт за файлом. Здесь: файл от 64 КБ или
+; от #6000 байт — не чистить; иначе от LOBU+размер до #FFFF включительно.
+CLRTAIL LD HL,(DADE+2) : LD A,H : OR L : JR NZ,SIMRON
+        LD HL,#6000 : LD DE,(DADE) : OR A : SBC HL,DE : JR C,SIMRON : JR Z,SIMRON
+        LD B,H : LD C,L : LD HL,LOBU : ADD HL,DE
+        LD (HL),0 : DEC BC : LD A,B : OR C : JR Z,SIMRON
+        LD D,H : LD E,L : INC DE : LDIR
+; Андрей Карпов (andykarpov) - 2026-12-11 - end
 SIMRON LD A,(DETKA) : OR A : CALL NZ,TFMDET
 
         CALL ZAPUMZ
@@ -363,7 +378,7 @@ ENTRnpl CALL GWZ : JP C,EXI3
         LD BC,#FF0E : CALL Ldr : XOR A : LD (DE),A
         LD HL,LOADINGprwow : CALL COD2RES
         POP HL
-        CALL FENTRY : LD (DADE),HL
+        CALL FENTRY : LD (DADE),HL : LD (DADE+2),DE ;Andrey Karpov 2026-12-11: + high word
         PUSH AF : LD HL,LOADINGrresb : CALL COD2RES
         POP AF : JP Z,EXI3
 ;LD A,D:OR E:JR NZ,EXI3
@@ -568,7 +583,7 @@ PRLIN ;Print Line
         PUSH AF
         CALL GWE
         CALL LDR : JR NC,LuR
-        LD A," " : LD (DE),A : INC E : DJNZ $-2 ;Clear rest of line if needed
+        LD A," " : LD (DE),A : INC DE : DJNZ $-2 ;Clear rest of line if needed (Andrey Karpov 2026-12-11: was INC E)
 
 LuR LD BC,PLW-2
         LD HL,(PLHL) : LD DE,HL : INC H : LD (PLHL),HL
@@ -588,7 +603,7 @@ LDR LD A,0 ;PLend flag
         CALL MJ20X : INC HL ;goto name start (without path)
 
         LD DE,SECBU : LD BC,14+(PLW-2)*256
-MYJ LD A,(HL) : CP C : RET C : LD (DE),A : INC HL : INC E : DJNZ MYJ
+MYJ LD A,(HL) : CP C : RET C : LD (DE),A : INC HL : INC DE : DJNZ MYJ ;Andrey Karpov 2026-12-11: was INC E
         XOR A
         RET
 ;-------
@@ -957,7 +972,7 @@ TRY0 LD HL,LOBU : LD DE,HRFO ;          HRUST
         CP #50 : JP NC,NEmUZ
         LD (DADE),HL
 
-        LD HL,LOBU : LD DE,HL : CALL DEHR21
+        LD HL,LOBU : LD DE,HL : CALL DEHRx ;Andrey Karpov 2026-12-11: was CALL DEHR21
 ;-------
 TRY1 LD HL,LOBU : LD DE,PTFO ;          PT3
         LD A,1 : LD (STA),A
@@ -2179,7 +2194,7 @@ ONEB DS 2
 TWOB DS 2
 
 DAHL DS 2
-DADE DS 2
+DADE DS 4 ;Andrey Karpov 2026-12-11: was DS 2 (DE:HL)
 DAIX DS 2
 
 EXTNUM NOP
@@ -2193,14 +2208,31 @@ PLAYcur DS 2 ;Play cursor
 TFDFO DB "TFMD",0
 HRFO DB "hr2",0
 ;-------
-DEHR21 INCBIN "DEHR21.COD"
 TESTnm DB "test.pt3",0
+; Андрей Карпов (andykarpov) - 2026-12-11 - begin
+; Распаковщик Hrust 2.1 (256 байт, только относительные переходы) лежит в
+; резидентной странице; перед распаковкой он копируется в SECBU (путь уже не
+; нужен) через окно #C000, затем там снова BUFFER (вторая часть LOBU).
+DEHRx PUSH HL : PUSH DE
+        LD A,COD2PG : EX AF,AF' : XOR A : CALL WLD ;API 0: resident page in #C000
+        LD HL,DEHR21+#4000 : LD DE,SECBU : LD BC,DEHR21end-DEHR21 : LDIR
+        CALL NP6
+        POP DE : POP HL
+        JP SECBU
+; Андрей Карпов (andykarpov) - 2026-12-11 - end
 ;-------
 LINENIN DB #E : DS 16,#C4 : DB 0
 ;-------
 SPR DS 32*3
+; Андрей Карпов (andykarpov) - 2026-12-11 - begin
+; SECBU (путь, имя отмеченного файла, буфер обмена TS) был у KOSHI в #5D00 —
+; системной странице WC; теперь он в основной странице плагина. Не выровнен:
+; указатели в нём растут через INC DE.
+SECBU DS 512
+; Андрей Карпов (andykarpov) - 2026-12-11 - end
 END
         DISPLAY "#",END,"<=#",FNAME
+        ASSERT END<=FNAME
 ;---------------------------------------
         ENT : ORG PLAYER1
         INCBIN "PLAYERZ7.COD"
@@ -2265,13 +2297,20 @@ WARNINGres ;i:C - error message
         POP BC
         RET
 ;-----------
-LOADINGprwow PUSH DE : LD IX,LOADWND : CALL PRWOWres
+LOADINGprwow PUSH DE
+; Андрей Карпов (andykarpov) - 2026-12-11 - begin
+; SECBU в основной странице: её начало пути копируется через окно #C000 до
+; PRWOW (он включает в #C000 TXT).
+        LD A,COD1PG : CALL MNGC_PLres
+        LD HL,SECBU+1+#4000 : LD DE,LDPATH : LD BC,LOADW-2 : LDIR
+; Андрей Карпов (andykarpov) - 2026-12-11 - end
+        LD IX,LOADWND : CALL PRWOWres
         POP HL
         LD DE,#0101
         LD BC,SECBU+1 : OR A : SBC HL,BC : RET C
         LD BC,LOADW-2 : SBC HL,BC : JR NC,LOADINGmaxPR
         LD A,L : NEG : SRL A : INC A : LD E,A : ADD HL,BC : LD BC,HL
-LOADINGmaxPR LD HL,SECBU+1 : JP PRSRWres
+LOADINGmaxPR LD HL,LDPATH : JP PRSRWres ;Andrey Karpov 2026-12-11: was SECBU+1
 LOADINGrresb LD IX,LOADWND : JP RRESBres
 
 ;---------------------------------------
@@ -2545,6 +2584,11 @@ VZL3 DS 40,NZ0CHAR ;Noize
 ;---------------------------------------
 TESTcod INCBIN "test.pt3.cdb"
 TESTend
+; Андрей Карпов (andykarpov) - 2026-12-11 - begin
+DEHR21 INCBIN "DEHR21.COD" ;run from SECBU by DEHRx
+DEHR21end
+LDPATH DS LOADW-2 ;the head of the path, from SECBU of the main page
+; Андрей Карпов (andykarpov) - 2026-12-11 - end
 ;---------------------------------------
 ENDCOD2
 ;---------------------------------------
