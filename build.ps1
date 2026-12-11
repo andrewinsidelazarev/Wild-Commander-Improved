@@ -663,8 +663,9 @@ if (-not (Test-Path -LiteralPath $UnzipOutput -PathType Leaf)) {
 # sjasmplus) с правками 1.91, восстановленными по его бинарнику; без правок
 # Improved он даёт побайтно WPLAYER.WMF 1.91 KOSHI. Блоки кода
 # лежат в файле по адресам ORG: образ пишет SAVEBIN в текущий каталог, поэтому
-# сборка идёт из Build. Тест сверяет заголовок, блоки плееров с прежним 1.81 и
-# вызовы WC с таблицей API в #6026 и без неё.
+# сборка идёт из Build. Тест сверяет заголовок, блоки плееров с прежним 1.81,
+# вызовы WC с таблицей API в #6026 и без неё, а на Z80 — чистку буфера за
+# файлом.
 $WPlayerProject = Join-Path $ProjectRoot 'source\plugins\wild_player'
 $WPlayerOutput = Join-Path $BuildDir 'WPLAYER.WMF'
 Remove-Item -LiteralPath $WPlayerOutput, (Join-Path $BuildDir 'WPLAYER.sym'),
