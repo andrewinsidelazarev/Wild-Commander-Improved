@@ -161,26 +161,39 @@ class WPlayer(unittest.TestCase):
         res = self.resident()
         off = s['DEHR21'] - 0x8000
         self.assertEqual(res[off:off + len(dehr)], dehr)
-        payload = bytes((i * 7 + 3) & 255 for i in range(300))
-        # Hrust 2.1 без сжатия (бит 7 флагов): заголовок hr2, флаги, длина, длина блока.
-        data = b'hr2' + bytes((0x80,)) + len(payload).to_bytes(2, 'little') \
-            + (len(payload) + 6).to_bytes(2, 'little') + payload
+        payload = bytes((i * 7 + i // 251) & 255 for i in range(0x4000))  # до #E000
+        # Hrust 2.1 без сжатия: "hr2", флаги "1" + бит 7, длина, длина блока за
+        # 8 байтами заголовка (так его берёт TRY0).
+        data = b'hr2' + bytes((0xB1,)) + len(payload).to_bytes(2, 'little') \
+            + len(payload).to_bytes(2, 'little') + payload
         old = 0x9D16
         image = bytearray(self.main_page())
         image[old - 0x8000:old - 0x8000 + len(dehr)] = dehr
         ref = self.run_dehr(old, image, data)
         cpu = self.run_dehr_new(res, data)
-        self.assertEqual(bytes(cpu.memory[LOBU:0xC000]), bytes(ref.memory[LOBU:0xC000]))
+        self.assertEqual(bytes(cpu.memory[LOBU:0x10000]), bytes(ref.memory[LOBU:0x10000]))
         self.assertEqual(bytes(cpu.memory[s['SECBU']:s['SECBU'] + len(dehr)]), dehr)
         self.assertEqual(bytes(ref.memory[LOBU:LOBU + len(payload)]), payload)
 
     def run_dehr_new(self, res, data):
+        """DEHRx с моделью окна #C000: API 0 ставит туда страницу резидента,
+        API 65 (NP6) возвращает BUFFER — вторую часть LOBU."""
         cpu = self.machine()
         cpu.set_memory_block(0x8000, self.main_page())
-        cpu.set_memory_block(0xC000, res)  # API 0: страница резидента в #C000 (WLD — RET)
         cpu.set_memory_block(LOBU, data)
+        cpu.set_breakpoint(WLD)
         cpu.pc, cpu.hl, cpu.de = self.sym['DEHRx'], LOBU, LOBU
-        self.assertEqual(run(cpu, {STOP}), STOP)
+        buffer, calls = None, []
+        while run(cpu, {STOP, WLD}) != STOP:
+            calls.append(cpu.a)
+            if cpu.a == 0:
+                buffer = bytes(cpu.memory[0xC000:0x10000])
+                cpu.set_memory_block(0xC000, res[:0x4000])
+            elif cpu.a == 65:
+                cpu.set_memory_block(0xC000, buffer)
+            cpu.pc = cpu.memory[cpu.sp] | cpu.memory[cpu.sp + 1] << 8
+            cpu.sp += 2
+        self.assertEqual(calls, [0, 65])
         return cpu
 
     def loading(self, path):
