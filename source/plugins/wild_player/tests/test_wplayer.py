@@ -65,8 +65,13 @@ class WPlayer(unittest.TestCase):
         w = self.wmf
         self.assertEqual(w[16:32], b'WildCommanderMDL')
         self.assertEqual((w[32], w[34], w[35]), (0x10, 4, 0))
-        self.assertEqual(list(w[36:48]), [0, 16, 1, 32, 2, 9, 3, 4, 0, 0, 0, 0])
-        self.assertTrue(3 * 512 < len(w) - PLAYERS_END <= 4 * 512, 'резидент: 4 сектора')
+        # Claude - 2026-12-11 - begin
+        # Резидент (страница 3) вырос с MTC: секторов в заголовке - по его длине.
+        n = w[43]
+        self.assertEqual(list(w[36:48]), [0, 16, 1, 32, 2, 9, 3, n, 0, 0, 0, 0])
+        self.assertTrue((n - 1) * 512 < len(w) - PLAYERS_END <= n * 512,
+                        'резидент: %d секторов в заголовке' % n)
+        # Claude - 2026-12-11 - end
 
     # Андрей Карпов (andykarpov) - 2026-12-11 - begin (PR #14)
     def test_playlist_mode_default_forward(self):

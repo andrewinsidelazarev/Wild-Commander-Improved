@@ -686,6 +686,11 @@ if (-not (Test-Path -LiteralPath $WPlayerOutput -PathType Leaf)) {
 & python (Join-Path $WPlayerProject 'tests\test_wplayer.py') --out $BuildDir
 if ($LASTEXITCODE -ne 0) { throw 'WPLAYER tests failed.' }
 # Андрей Карпов (andykarpov) - 2026-12-10 - end
+# Claude - 2026-12-11 - begin
+# MTC: разбор контейнера и вывод AY поверх FM (TS-FM) против TS-режима.
+& python (Join-Path $WPlayerProject 'tests\test_wplayer_mtc.py') --out $BuildDir
+if ($LASTEXITCODE -ne 0) { throw 'WPLAYER MTC tests failed.' }
+# Claude - 2026-12-11 - end
 
 # FTView собирается из локальных исходников и проверенного vendor SDK.
 # Проверки исполняют собранный Z80-код, сверяют поток DMA и границы страниц.

@@ -30,7 +30,9 @@
         DEVICE NOSLOT64K
 ; Андрей Карпов (andykarpov) - 2026-12-10 - end
 vWPa EQU "1."
-vWPb EQU "91"
+; Claude - 2026-12-11 - begin
+vWPb EQU "92" ;1.92: MTC, индикатор FM
+; Claude - 2026-12-11 - end
 ;-------
 HEADER EQU #0000
 MAINCOD EQU #0200
@@ -299,7 +301,9 @@ SIMRON LD A,(DETKA) : OR A : CALL NZ,TFMDET
 MAIN EI : HALT : CALL ATIT
 
         CALL PMACH : JP NZ,NXTMZ
-        CALL CLOCK : LD HL,ANALYZEanpr : LD A,(TSMZ) : LD BC,(FMMZ) : CALL COD2RES
+; Claude - 2026-12-11 - begin
+        CALL CLOCK : LD HL,ANALYZEanpr : LD A,(TSMZ) : LD BC,(FMMZ) : LD DE,(MTCMZ) : CALL COD2RES ;E - MTC (шлюз DE не трогает)
+; Claude - 2026-12-11 - end
 
         LD IX,PLWND
         CALL LMD : JR NZ,WOPL
@@ -899,9 +903,17 @@ A2J LD A,(TSMZ)
         LD (PL1),HL
         XOR A
 A3J LD (PL1+2),A
+; Claude - 2026-12-11 - begin
+        XOR A : LD (PL1+3),A ;SAA - 3 буквы, MTC - до 5
+        LD A,(MTCMZ) : OR A : RET Z ;не AY+FM из MTC
+        LD HL,MTCMAY : LD DE,PL1 : LD BC,6 : LDIR
+; Claude - 2026-12-11 - end
         RET
 SAA LD HL,"AS" : LD (PL1),HL : LD A,H
         JR A3J
+; Claude - 2026-12-11 - begin
+MTCMAY DB "AY+FM",0
+; Claude - 2026-12-11 - end
 ;---------------------------------------
 ZAPUMZ LD HL,#0100 : LD (MUZPL),HL
         CALL AYOFF
@@ -909,6 +921,10 @@ ZAPUMZ LD HL,#0100 : LD (MUZPL),HL
         LD HL,PLAYM : LD (CTOL+1),HL
         LD HL,GTPR : LD B,64 : LD A,32 : LD (HL),A : INC HL : DJNZ $-2
         XOR A : LD (FMMZ),A : LD (SAAMZ),A
+; Claude - 2026-12-11 - begin
+        LD (MTCMZ),A
+        LD HL,LOBU : LD DE,MTCFO : CALL SRHMZ : JP Z,MTCGO ; MTC
+; Claude - 2026-12-11 - end
 ;-------
         LD HL,LOBU : LD DE,TFDFO ;         TFD
         CALL SRHMZ : JP NZ,TRY0
@@ -962,6 +978,102 @@ TFDLOAD LD HL,(TFDCUR) : INC HL : INC HL
         SUB #04 : LD (HL),A
         LD HL,#3C00 : LD DE,#3800 : LD BC,#400 : PUSH HL : LDIR : POP HL : LD B,2 : JP LOAD512
 ;-------
+; Claude - 2026-12-11 - begin
+; MTC (Multitrack Container ZXTune): «MTC1», BE32 размер, затем блоки [ID 4]
+; [BE32 длина][данные до чётного адреса]. TRCK — дорожка, в ней свои блоки; из
+; неё берётся первый DATA: TFC («TFMcom1.») — FM, прочее — AY (PT3, VTX, TS...).
+; MTCL: TFC, AY1, AY2 по 4 байта: длина, адрес в LOBU.
+; С TS-FM TFC и AY звучат вместе (MTCMX): FM-плеер с TFC — в MDL1, VT-плеер с
+; AY1 — в MDL2 (SSG первого YM2203), с AY2 — в видеостранице 63 (SSG второго).
+; PT3 с TS внутри (PT 3.7) без второй AY занимает оба слота: во втором
+; играется его вторая половина (MTCTSres). AY не PT3/VT VT-плеер не сыграет:
+; тогда, как и без TS-FM или без TFC, — только AY (две — подряд, как TS), а
+; без AY — только TFC: модули переносятся в начало LOBU, и дальше их узнаёт
+; обычная цепочка.
+; Индикатор вместе с FM: столбики каналов FM (FMBARS) и поверх - AY-дорожек,
+; как в TS-режиме (MTCAN). Полоса - по времени TFC (TFCPBres), Position и
+; Length - по AY1 (TFCAX, PBCLCres).
+MTCGO LD HL,MTCF : LD B,MTCX+1-MTCF : LD (HL),A : INC HL : DJNZ $-2 ;A=0 (SRHMZ)
+        LD HL,(LOBU+6) : LD A,L : LD L,H : LD H,A ;размер (BE; старшие байты
+        LD A,H : CP #5F : JP NC,NEmUZ ;не нужны: каждый блок - в пределах LOBU)
+        LD DE,LOBU+8 : ADD HL,DE : LD (MTCE),HL
+        EX DE,HL
+MTCNX PUSH HL : POP IX ;IX - блок
+        LD A,(IX+4) : OR (IX+5) : JR NZ,MTCEN
+        LD C,(IX+7) : LD B,(IX+6) ;BC - длина
+        LD DE,8 : ADD HL,DE : PUSH HL
+        ADD HL,BC : JR C,MTCE0
+        EX DE,HL : LD HL,(MTCE) : SBC HL,DE : EX DE,HL
+MTCE0 POP DE : JR C,MTCEN ;DE - данные, HL - их конец
+        INC HL : RES 0,L : PUSH HL ;следующий блок
+        LD A,(IX+0)
+        CP "T" : JR NZ,MTCDA
+        LD (MTCF),A ;TRCK: ждём его DATA,
+        POP HL : EX DE,HL : JR MTCNX ;блоки - внутри
+MTCDA CP "D" : JR NZ,MTCSK
+        LD HL,MTCF : XOR A : CP (HL) : LD (HL),A : JR Z,MTCSK
+        PUSH DE : PUSH BC
+        EX DE,HL : LD DE,TFMF : CALL SRHMZ
+        POP BC : POP DE
+        LD HL,MTCL : JR Z,MTCD2 ;TFC
+        LD A,(IX+8) : CP "V" : JR Z,MTCD0 ;VT
+        CP "P" : JR Z,MTCD0 ;PT3
+        LD (MTCK),HL ;MTCX=H<>0: VT-плеер это не сыграет
+MTCD0 LD HL,MTCL+4 : CALL MTCPUT : JR NZ,MTCD3 ;AY1 занята - в AY2
+        LD A,(IX+8) : CP "P" : JR NZ,MTCSK
+        LD A,(IX+8+98) : SUB " " : JR Z,MTCSK ;PT3 с TS внутри (байт 98 - не
+        LD (MTCK),A ;пробел, как в NVT) - он же и в AY2
+MTCD3 LD HL,MTCL+8
+MTCD2 CALL MTCPUT
+MTCSK POP HL : JP MTCNX
+
+MTCEN LD A,(MTCL+7) : OR A : JP Z,MTCFM ;AY нет - TFC
+        LD A,(MTCL+3) : OR A : JR Z,MTCAY ;TFC нет - AY
+        LD A,(TSFM) : OR A : JR Z,MTCAY ;FM нет - AY
+        LD A,(MTCX) : OR A : JR NZ,MTCFM ;AY не PT3/VT - TFC
+        LD HL,MTCL+1 : LD B,3
+MTCSZ LD A,(HL) : CP #37 : JR NC,MTCFM ;модуль больше страницы - TFC
+        INC HL : INC HL : INC HL : INC HL : DJNZ MTCSZ
+
+MTCMX LD HL,MTCL+8 : LD A,63 : LD DE,VTPL : CALL MTCCP
+        LD HL,MTCL+4 : LD A,2 : LD DE,VTPL : CALL MTCCP
+        LD HL,MTCL : LD A,1 : LD DE,FMLN : CALL MTCCP
+        LD A,(MTCL+11) : CP 1 : SBC A,A : ADD A,2 : LD (MTCMZ),A ;AY2 нет - 1, есть - 2
+        DEC A : LD HL,NP63 : CALL NZ,MTCVT
+        LD A,(MTCK) : LD C,A : LD HL,MTCTSres : CALL COD2RES
+        LD HL,NP8 : CALL MTCVT
+        LD HL,NP1 : LD (LAG+1),HL
+        LD HL,#C000+20 : LD BC,FMLN : CALL GETPL
+        JP TRY2N
+
+MTCAY LD HL,MTCL+4 : CALL MTCLO
+        LD HL,MTCL+8 : CALL MTCMV
+        JR MTCGL
+MTCFM LD A,(MTCL+3) : OR A : JP Z,NEmUZ
+        LD HL,MTCL : CALL MTCLO
+MTCGL EX DE,HL : LD DE,LOBU : SBC HL,DE : LD (DADE),HL ;CF=0 (MTCMV)
+        JP TRY0
+
+MTCVT LD (LAG+1),HL ;VT-плеер в страницу слота
+        LD HL,#C000+24 : LD BC,VTLN : CALL GETPL
+        CALL INSTM
+        LD A,#C9 : LD (VTROUT),A ;регистры выводит MTCPLres
+        RET
+;модуль (запись HL) - в видеостраницу A на #0000 со смещением DE
+MTCCP PUSH HL : PUSH DE : EX AF,AF' : LD A,80 : CALL WLD : POP DE : POP HL
+        JR MTCMV
+MTCLO LD DE,LOBU
+MTCMV LD C,(HL) : INC HL : LD B,(HL) : INC HL : LD A,(HL) : INC HL : LD H,(HL) : LD L,A
+        LD A,B : OR C : RET Z
+        LDIR
+        RET
+NP63 LD A,63 : EX AF,AF' : LD A,65 : JP WLD
+
+MTCPUT INC HL : INC HL : INC HL : LD A,(HL) : OR A : RET NZ ;занята
+        LD (HL),D : DEC HL : LD (HL),E : DEC HL : LD (HL),B : DEC HL : LD (HL),C
+        RET
+; Claude - 2026-12-11 - end
+;-------
 TRY0 LD HL,LOBU : LD DE,HRFO ;          HRUST
         CALL SRHMZ : JR NZ,TRY1
         LD A,(HL) : AND %01111111
@@ -1009,6 +1121,9 @@ JAZZ LD A,32 : LD (#C00A),A
 
         LD A,5 : LD (CTOL+1),A
 MUZZ CALL INSTM
+; Claude - 2026-12-11 - begin
+        LD A,(FMMZ) : LD HL,FMSETres : CALL COD2RES ;TFC: длина, перехват для индикатора
+; Claude - 2026-12-11 - end
 ;LD A,1,(P_ST),A
 MUzz LD HL,0 : LD (TMM),HL
 
@@ -1134,6 +1249,9 @@ FFM INC HL : INC HL : LD A,(HL) : CP #60 : JP NC,NEmUZ : DJNZ FFM
         LD HL,#C000+20 : LD BC,FMLN
         CALL GETPL
 
+; Claude - 2026-12-11 - begin
+TRY2N ;MTC: TFC и FM-плеер уже в MDL1 (MTCMX)
+; Claude - 2026-12-11 - end
         LD HL,FMDL+#22
         LD A,(FMDL+8)
         CP "1" : JR Z,$+5 : LD HL,FMDL+#32
@@ -1596,6 +1714,9 @@ ATIT LD A,(TSFG) : OR A : JR NZ,NEPL
         LD C,0 : CALL TURBO
         CALL NP1 : CALL NP062
 CTOL CALL PLAYM
+; Claude - 2026-12-11 - begin
+        LD A,(MTCMZ) : OR A : LD HL,MTCPLres : CALL NZ,COD2RES ;MTC: AY поверх FM
+; Claude - 2026-12-11 - end
         LD A,(TSMZ) : OR A : JR Z,NEPL
         CP 1 : JR NZ,NEPL
         CALL NP8 : CALL NP06
@@ -1631,6 +1752,12 @@ CLOCK LD HL,(TMM) : LD DE,CLOK
         LD HL,SN1 : LD A,(PBSTP+1) : CALL NORK
         LD HL,SN2 : LD A,(P_NU) : CALL NORK
 
+; Claude - 2026-12-11 - begin
+        LD HL,TXTNP : LD DE,#0500 ;TFC и TFD без AY из MTC: позиций нет - и строки нет
+        LD A,(NOWT+1) : CP 16 : JP Z,TXTPR
+        CP 3 : JR NZ,CLKP : LD A,(MTCMZ) : OR A : JP Z,TXTPR
+CLKP
+; Claude - 2026-12-11 - end
         LD HL,TXTSN1 : LD DE,#0500 : JP TXTPR
 
 DEC0 LD C,#FF
@@ -1684,6 +1811,9 @@ PBSTP LD DE,0
         LD BC,0-1
         OR A : INC BC : SBC HL,DE : JP NC,$-3
 
+; Claude - 2026-12-11 - begin
+PBFIL ;BC - точек
+; Claude - 2026-12-11 - end
         LD HL,304
         OR A : SBC HL,BC
         JR NC,$+5 : LD BC,304
@@ -1715,91 +1845,12 @@ CLPB LD (HL),11 : INC HL : DJNZ CLPB
 
 PBTBL DB 12,13,14,15,16,17,18
 
-PBCLC CALL NP1
-        LD A,(NOWT+1)
-;CP 17:JR Z,PSMPB
-        CP 15 : JP Z,ET
-        CP 14 : JP Z,PT1
-        CP 13 : JP Z,PB11
-        CP 12 : JP Z,PB10
-        CP 11 : JP Z,PB9
-        CP 10 : JR Z,PB8
-        CP 9 : JR Z,PB7
-        CP 8 : JR Z,PB6
-        CP 7 : JR Z,PB5
-        CP 6 : JR Z,PB4
-        CP 5 : JR Z,PB3
-        CP 4 : JR Z,GTR
-        CP 2 : JR Z,FLS
+; Claude - 2026-12-11 - begin
+PBCLC LD DE,(PBSTP+1) : LD BC,(NOWT) : LD A,(MTCMZ) ;сам - в резиденте (PBCLCres)
+        LD HL,PBCLCres : CALL COD2RES
+        LD A,E : LD (PBSTP+1),A
         RET
-;-------
-FLS LD HL,(FLSDL) : LD DE,1 : INC HL
-        XOR A
-        JR H0H-2
-
-PB3 LD A,(VTDL+101)
-        JR PB
-
-PB4 LD HL,FTDL+212
-        LD DE,2
-        JR H00
-
-PB5 LD HL,(PSCDL+71)
-        LD DE,PSCDL+1 : ADD HL,DE
-
-        LD DE,8
-H00 LD A,#FF
-        LD B,0
-H0H CP (HL) : JR Z,OH0
-        ADD HL,DE
-        DJNZ H0H
-OH0 XOR A
-        SUB B
-        JR PB
-
-PB6 LD HL,(SQDL+8) : LD DE,6
-        LD B,0
-HoH LD A,(HL) : INC HL
-        OR (HL)
-        JR Z,$+5 : ADD HL,DE : DJNZ HoH
-        XOR A
-        SUB B
-        DEC A
-        ADD A,A : ADD A,A
-        JR PB
-
-PB7 LD IX,STPDL : LD E,0
-        JR PB78
-PB8 LD IX,STDL : LD E,1
-PB78 LD C,(IX+1)
-        LD B,(IX+2)
-        ADD IX,BC
-        LD A,(IX) : ADD A,E
-        JR PB
-
-PB9 LD A,(ASCDL+8) : DEC A
-        JR PB
-
-GTR LD A,(GTDL+293)
-        JR PB
-
-PB10 LD A,(PT2DL+1)
-        JR PB
-
-PB11 LD A,(MMODUL+101)
-PB LD (PBSTP+1),A
-        RET
-
-PT1 LD A,(PT1DL+1) : JR PB
-
-ET LD HL,(ETDL+0) : LD DE,ETDL : ADD HL,DE
-        LD BC,#00FF
-HEH LD A,(HL) : CP C : JR Z,OHE
-        INC HL : CP #60 : JR NC,HEH
-        DJNZ HEH
-OHE XOR A
-        SUB B
-        JR PB
+; Claude - 2026-12-11 - end
 ;---------------------------------------
 PMACH
 SKSTC LD HL,(MUZPL)
@@ -1852,7 +1903,10 @@ Laa CALL PKz : JR C,NXM : JR LAZ
 
 STC_A LD HL,(#C0A0) : JR Laa
 STP_A LD HL,(#C675) : INC L : JR Laa
-TFC_A LD A,(#C008) : OR A : JR NZ,NXM : JR NNX
+TFC_A LD A,(#C008) : OR A : JR NZ,NXM
+; Claude - 2026-12-11 - begin
+        JR TFCAX
+; Claude - 2026-12-11 - end
 TFD_A LD A,(EOM) : OR A : JR Z,NXM : JR NNX
 FLS_A LD HL,(#C299) : JR Laa
 GTR_A LD HL,(#C23C+1) : INC L : JR Laa
@@ -1868,6 +1922,14 @@ PKz LD H,0
 PKZ LD DE,(P_SH) : LD (P_SH),HL
         OR A : SBC HL,DE
         RET
+; Claude - 2026-12-11 - begin
+TFCAX LD DE,(TMM) : LD HL,TFCPBres : CALL COD2RES : CALL PBFIL ;полоса - по времени
+        LD A,(MTCMZ) : OR A : JP Z,NNX
+        CALL NP8 : LD HL,(#C00B) : CALL PKZ : JP Z,NNX ;MTC: позиция - по AY1,
+        LD HL,(P_SH) : LD DE,VTDL+200 : OR A : SBC HL,DE ;и по её петле, если
+        LD A,L : LD (P_NU),A ;AY1 короче TFC (#C00B - текущая в списке позиций)
+        LD HL,0 : LD (TME),HL : JP NNX
+; Claude - 2026-12-11 - end
 P_SH DW 0
 P_NU DW 0
 P_CH NOP
@@ -1955,26 +2017,9 @@ BAROQUE INC B : OUT (C),A
         INC A : CP 32 : JR C,BAROQUE
         RET
 
-AYOFF CALL SAAOFF
-
-        LD BC,#FFFD : LD A,#FE : OUT (C),A
-        PUSH BC : CALL AYFF
-        POP BC
-        LD A,#FF : OUT (C),A
-
-AYFF XOR A
-        LD BC,#FFFD : LD D,8 : OUT (C),D
-        LD E,B
-        LD B,#BF : OUT (C),A
-        LD B,E : INC D : OUT (C),D
-        LD B,#BF : OUT (C),A
-        LD B,E : INC D : OUT (C),D
-        LD B,#BF : OUT (C),A
-;Noize:
-        LD A,%00111111
-        LD B,E : LD D,7 : OUT (C),D
-        LD B,#BF : OUT (C),A
-        RET
+; Claude - 2026-12-11 - begin
+AYOFF LD HL,AYOFFres : JP COD2RES ;сам - в резиденте (здесь место - под Mode у MTC)
+; Claude - 2026-12-11 - end
 ;---------------------------------------
 ;Wild Player plugin
 ;---------------------------------------
@@ -2140,7 +2185,9 @@ PL0 DB "                          "
 PLT1 DB 2,"   Mode:"
         DB 7,7,#FE : DW PL1
         DB " track",0
-PL1 DB "   ",0
+; Claude - 2026-12-11 - begin
+PL1 DB "   ",0,0,0 ;до 5 букв (AY+FM)
+; Claude - 2026-12-11 - end
 
 CLOK DB 0,0,0
 
@@ -2159,6 +2206,9 @@ TXT2 DB 1," Author:",0
 TXTSN1 DB #E,"Position: ","#"
 SN2 DB "00  Length: ","#"
 SN1 DB "00",0
+; Claude - 2026-12-11 - begin
+TXTNP DB #E : DS SN1+2-TXTSN1-1," " : DB 0 ;пробелы на месте строки TXTSN1
+; Claude - 2026-12-11 - end
 
 TME DS 2
 TMM DS 2
@@ -2202,6 +2252,15 @@ HLPWNDxy DS 2 ;/
 
 PLcount DS 2 ;Entrys in PL
 PLAYcur DS 2 ;Play cursor
+; Claude - 2026-12-11 - begin
+MTCMZ NOP ;MTC: AY-дорожек поверх FM (1-2), 0 - нет
+MTCE DS 2 ;MTC: конец блоков
+MTCF NOP ;MTC: в дорожке ещё не было DATA (MTCF..MTCX чистит MTCGO)
+MTCL DS 12 ;MTC: TFC, AY1, AY2 - длина, адрес
+MTCK NOP ;MTC: AY1 - PT3 с TS внутри: его байт 98 - 32
+MTCX NOP ;MTC: есть AY не PT3/VT
+MTCFO DB "MTC1",0
+; Claude - 2026-12-11 - end
 
 TFDFO DB "TFMD",0
 HRFO DB "hr2",0
@@ -2214,6 +2273,9 @@ LINENIN DB #E : DS 16,#C4 : DB 0
 SPR DS 32*3
 END
         DISPLAY "#",END,"<=#",FNAME
+; Claude - 2026-12-11 - begin
+        ASSERT END <= FNAME
+; Claude - 2026-12-11 - end
 ;---------------------------------------
         ENT : ORG PLAYER1
         INCBIN "PLAYERZ7.COD"
@@ -2247,8 +2309,41 @@ ANWNDprwow LD (ANWND+2),DE
         LD IX,ANWND : JP PRWOWres
 ANWNDrresb LD IX,ANWND : JP RRESBres
 ANALYZEanpr EX AF,AF' : LD (TSMZres),A : LD (FMMZres),BC
+; Claude - 2026-12-11 - begin
+        LD A,E : LD (MTCMZres),A ;MTC: AY-дорожек поверх FM (0 - нет)
+; Claude - 2026-12-11 - end
         CALL ANALYZE : CALL ANPR
         RET
+;-----------
+; Claude - 2026-12-11 - begin
+; AYOFF KOSHI, перенесён из основной части как есть (SAAOFF - своя копия).
+AYOFFres CALL SAAOFFres
+
+        LD BC,#FFFD : LD A,#FE : OUT (C),A
+        PUSH BC : CALL AYFFres
+        POP BC
+        LD A,#FF : OUT (C),A
+
+AYFFres XOR A
+        LD BC,#FFFD : LD D,8 : OUT (C),D
+        LD E,B
+        LD B,#BF : OUT (C),A
+        LD B,E : INC D : OUT (C),D
+        LD B,#BF : OUT (C),A
+        LD B,E : INC D : OUT (C),D
+        LD B,#BF : OUT (C),A
+;Noize:
+        LD A,%00111111
+        LD B,E : LD D,7 : OUT (C),D
+        LD B,#BF : OUT (C),A
+        RET
+SAAOFFres LD BC,#00FF
+        XOR A : LD E,A
+SAAOFF1 INC B : OUT (C),A
+        DEC B : OUT (C),E
+        INC A : CP 32 : JR C,SAAOFF1
+        RET
+; Claude - 2026-12-11 - end
 ;-----------
 RND_INIres LD A,R : OR 128 : LD (SEEDrnd),A : RET
 RND_GENres ;i:BC - MAX value
@@ -2357,6 +2452,9 @@ AJA LD A,(DE) : SUB 1 : JR C,A_A : LD (DE),A
 NOIZE LD BC,#FFFD
         LD A,7 : OUT (C),A : IN A,(C) : AND %00111000 : XOR %00111000 : RET Z ;no noise
         LD A,6 : OUT (C),A : IN A,(C) : AND %00011111
+; Claude - 2026-12-11 - begin
+NOIZV ;MTC (MTCLY): A - период шума из копии регистров
+; Claude - 2026-12-11 - end
         LD HL,VZL3+4 : LD D,0 : LD E,A : ADD HL,DE
         LD (HL),NZHCHAR
         RET
@@ -2365,7 +2463,9 @@ ANALYZE CALL FRQSRL
 
         LD BC,(FMMZres)
         LD A,B : OR A : RET NZ
-        LD A,C : OR A : JR NZ,FMman
+; Claude - 2026-12-11 - begin
+        LD A,C : OR A : JP NZ,MTCAN ;FM (в MTC - и AY поверх него)
+; Claude - 2026-12-11 - end
         LD A,(TSMZres) : OR A : JR Z,LYZA
         LD BC,#FFFD : LD A,#FE : OUT (C),A : CALL LYZA
         LD BC,#FFFD : LD A,#FF : OUT (C),A
@@ -2396,6 +2496,9 @@ CHANL LD BC,#FFFD
         IN A,(C) : AND %00001111
         LD BC,HL
 
+; Claude - 2026-12-11 - begin
+CHANV ;MTC (MTCCH): A - громкость, BC - период из копии регистров
+; Claude - 2026-12-11 - end
         EX AF,AF'
         LD HL,ANALYZR : LD A,40
 PYZDEK LD E,(HL) : INC L
@@ -2556,6 +2659,376 @@ VZL1 DS 40,8 ;- AY/YM Analisator
 VZL2 DS 40,8 ;/
 VZL3 DS 40,NZ0CHAR ;Noize
 ;---------------------------------------
+; Claude - 2026-12-11 - begin
+; MTC: AY-дорожки на SSG обоих YM2203 поверх FM. Чип выбирается с включённым
+; FM (#F9 - первый, #F8 - второй, как у FM-плеера): #FF/#FE его бы выключили.
+; VT-плеер слота только считает регистры (его вывод закрыт RET в MTCVT); они
+; выводятся здесь с ожиданием готовности YM2203, как у FM-плеера, а их копия
+; остаётся индикатору (MTCAN).
+;i: A' - AY-дорожек (1-2)
+MTCPLres EX AF,AF' : LD (MTCN),A : PUSH AF
+        LD A,2 : LD E,#F9 : LD HL,MTCR1 : CALL MTCSG ;AY1: MDL2
+        POP AF : DEC A : RET Z
+        LD A,63 : LD E,#F8 : LD HL,MTCR2 ;AY2: видеостраница 63
+MTCSG PUSH HL : PUSH DE : EX AF,AF' : LD A,65 : CALL WLD : POP DE
+        LD BC,#FFFD : OUT (C),E
+        CALL PLAYM
+        POP DE : LD HL,VTREGS : LD BC,14 : LDIR ;копия - индикатору
+        LD HL,VTREGS : LD DE,#FFBF : LD BC,#FFFD : XOR A
+MTCOUT CP 13 : JR NZ,$+5 : BIT 7,(HL) : RET NZ ;R13 - только новая форма
+        LD B,D : IN F,(C) : JP M,$-2 : OUT (C),A
+        IN F,(C) : JP M,$-2 : LD B,E : OUTI
+        INC A : CP 14 : JR C,MTCOUT
+        RET
+
+; MTC: PT3 с TS внутри (PT 3.7) - вторую его половину играет VT-плеер AY2
+; (видеостраница 63 на #C000, модуль в ней - копия): позиции e там заменяются
+; на K-e, K = 3*b-3, b - байт 98 модуля: так вторую половину берёт UniPT3.
+;i: C = b-32 (0 - не нужно)
+MTCTSres INC C : DEC C : RET Z
+        LD A,C : ADD A,A : ADD A,C : ADD A,93 : LD C,A
+        LD HL,VTDL+201
+MTCT1 LD A,(HL) : INC A : RET Z
+        LD A,C : SUB (HL) : LD (HL),A : INC HL : JR MTCT1
+
+; Индикатор FM (C - FMMZ). TFC с перехватом вывода (FMSETres) - столбики его
+; каналов (FMBARS); TFD и TFC без перехвата - заставка (FMman), но в смешанном
+; MTC вместо неё ничего. В смешанном MTC поверх - AY-дорожки, как в TS-режиме
+; (второй чип, затем первый), по копиям их регистров из MTCSG: у YM2203 регистры
+; читаются только в режиме чтения регистров, а FM-плеер держит режим статуса.
+; Кадр без вывода (пауза) - столбики гаснут.
+MTCAN LD A,(FMHK) : OR A : JR Z,MTCA0
+        LD A,C : CP 5 : JR NZ,MTCA0
+        CALL FMBARS : JR MTCA1
+MTCA0 LD A,(MTCMZres) : OR A : JP Z,FMman
+MTCA1 LD A,(MTCMZres) : OR A : RET Z ;не MTC
+        LD B,A ;B - AY-дорожек
+        LD HL,MTCN : LD C,(HL) : LD (HL),0
+        INC C : DEC C : RET Z ;пауза: AY в этом кадре не выводился
+        DEC B : LD IX,MTCR2 : CALL NZ,MTCLY
+        LD IX,MTCR1
+;i: IX - копия R0-R13 дорожки (как LYZA по чипу)
+MTCLY LD A,(IX+7) : AND %00111000 : XOR %00111000 : JR Z,MTCL0 ;шума нет
+        LD A,(IX+6) : AND %00011111 : CALL NOIZV
+MTCL0 LD C,(IX+0) : LD A,(IX+1) : LD E,(IX+8) : CALL MTCCH
+        LD C,(IX+2) : LD A,(IX+3) : LD E,(IX+9) : CALL MTCCH
+        LD C,(IX+4) : LD A,(IX+5) : LD E,(IX+10)
+MTCCH AND %00001111 : LD B,A : LD A,E : AND %00001111 : JP CHANV
+
+MTCMZres NOP ;AY-дорожек поверх FM (MTCMZ основной части), 0 - не MTC
+MTCN NOP ;AY-дорожек, выведенных в этом кадре (MTCPLres), 0 - не выводились
+MTCR2 DS 14 ;регистры AY2 кадра
+MTCR1 DS 14 ;регистры AY1 кадра
+
+; Столбики FM: каналы TFC по состоянию из перехвата (FMST в MDL1). Нажата
+; клавиша - столбик высотой 15-TL/4 (TL - самого громкого из выходных
+; операторов алгоритма; шаг TL 0,75 дБ, громкости AY - около 3 дБ) на месте
+; частоты: высота тона fnum*2^block/4 по FMTHR - той же шкале, что ANALYZR у
+; AY (FM 3,5 МГц, AY 1,75 МГц). Кадр, в котором плеер не играл, - не рисуются.
+FMBARS LD A,1 : EX AF,AF' : LD A,65 : CALL WLD ;MDL1
+        LD HL,FMFR : LD A,(HL) : LD (HL),0 : OR A : RET Z
+        LD IX,FMST : LD HL,FMFQ : LD B,6
+FMB1 PUSH BC : PUSH HL
+        LD A,(IX+0) : OR A : JR Z,FMB9 ;клавиша отпущена
+        LD A,(IX+1) : AND 7 : LD E,A : LD D,0 : LD HL,FMCAR : ADD HL,DE : LD C,(HL)
+        LD E,127 : PUSH IX : POP HL : INC HL : INC HL : LD B,4
+FMB2 RR C : JR NC,FMB3 : LD A,(HL) : AND 127 : CP E : JR NC,FMB3 : LD E,A
+FMB3 INC HL : DJNZ FMB2
+        LD A,E : RRCA : RRCA : AND #1F : LD E,A : LD A,15 : SUB E : JR C,FMB9 : JR Z,FMB9
+        EX AF,AF' ;A' - высота столбика
+        POP HL : PUSH HL
+        LD E,(HL) : INC HL : LD D,(HL) : INC HL : LD A,(DE) : LD C,A ;fnum, младшие
+        LD E,(HL) : INC HL : LD D,(HL) : LD A,(DE) : LD B,A ;block*8+fnum, старшие
+        AND 7 : LD H,A : LD L,C
+        LD A,B : RRCA : RRCA : RRCA : AND 7 : SUB 2 : JR Z,FMB6 : JR C,FMB5
+        LD B,A
+FMB4 ADD HL,HL : DJNZ FMB4 : JR FMB6
+FMB5 SRL H : RR L : INC A : JR NZ,FMB5
+FMB6 EX DE,HL ;DE - высота тона
+        LD HL,FMTHR : LD B,40
+FMB7 LD A,E : SUB (HL) : INC HL : LD A,D : SBC A,(HL) : INC HL : JR NC,FMB8
+        DJNZ FMB7
+FMB8 DEC B : LD C,B : LD B,0 ;BC - место
+        EX AF,AF' : CALL KEDY
+FMB9 POP HL : LD DE,4 : ADD HL,DE : POP BC
+        LD DE,8 : ADD IX,DE
+        DEC B : JP NZ,FMB1
+        RET
+FMCAR DB 8,8,8,8,#C,#E,#E,#F ;выходные операторы алгоритма: бит 0-3 - S1,S3,S2,S4
+FMFQ DW #C16C,#C176,#C271,#C27B,#C372,#C37C ;частота каналов в плеере (младший,
+        DW #C473,#C47D,#C573,#C57D,#C674,#C67E ;старший байт)
+FMTHR DW 65535,65535,65535,65535,65535,65535,65535,56173,47185,39988 ;2359296/ANALYZR
+        DW 33229,28086,23592,19826,16732,14043,11796,9913,8336,7021
+        DW 5898,4956,4175,3510,2949,2480,2086,1754,1475,1240
+        DW 1043,929,877,827,781,737,696,657,620,0
+
+; Зовётся из MUZZ после INSTM с каждым треком. TFC: длина для полосы (TFCLEN)
+; и перехват вывода FM-плеера (код - на место его запуска #C009-#C0F0, после
+; INSTM он не нужен; плеер с каждым треком грузится заново). Плеер сверяется
+; по месту правок; не тот - ни того, ни другого.
+;i: A' - FMMZ, MDL1 на #C000 (и для TFC за #FFFF - BUFFER3 на #0000)
+FMSETres PUSH IX : PUSH BC : PUSH DE : CALL FMSET0 : POP DE : POP BC : POP IX
+        RET
+FMSET0 LD HL,0 : LD (PBTOT),HL : LD (PBLAST),HL : LD (PBACC),HL : LD (PBPIX),HL
+        XOR A : LD (FMHK),A
+        EX AF,AF' : CP 5 : RET NZ ;не TFC
+        LD HL,FMCHK
+FMS1 LD E,(HL) : INC HL : LD D,(HL) : INC HL : LD A,D : OR E : JR Z,FMS3
+        LD B,(HL) : INC HL
+FMS2 LD A,(DE) : CP (HL) : RET NZ : INC DE : INC HL : DJNZ FMS2
+        JR FMS1
+FMS3 CALL TFCLEN : LD (PBTOT),HL
+        LD HL,FMHKS : LD DE,#C009 : LD BC,FMHKE-#C009 : LDIR
+        LD HL,FMPLAY : LD (PLAYM+1),HL
+        LD A,#C3 : LD (#C11F),A : LD HL,FMP : LD (#C120),HL
+        LD HL,FMSITE : LD B,6
+FMS4 LD E,(HL) : INC HL : LD D,(HL) : INC HL
+        LD A,#CD : LD (DE),A : INC DE : LD A,FMK&255 : LD (DE),A : INC DE : LD A,FMK/256 : LD (DE),A
+        DJNZ FMS4
+        LD A,1 : LD (FMHK),A
+        RET
+FMCHK DW PLAYM : DB 3,#C3,#F1,#C0 ;JP #C0F1
+        DW #C11F : DB 3,#42,#ED,#70 ;пары рег/знач: LD B,D:IN F,(C)
+        DW #C223 : DB 3,#42,#3E,#28 ;нажатие нотой: LD B,D:LD A,#28
+        DW #C324 : DB 3,#42,#3E,#28
+        DW #C425 : DB 3,#42,#3E,#28
+        DW #C525 : DB 3,#42,#3E,#28
+        DW #C626 : DB 3,#42,#3E,#28
+        DW #C727 : DB 3,#42,#3E,#28
+        DW #C0D9 : DB 12,#B0,#C1,#B0,#C2,#B1,#C3,#B2,#C4,#B2,#C5,#B3,#C6 ;указатели каналов (#C1B0 - TFCLEN)
+        DW 0
+FMSITE DW #C223,#C324,#C425,#C525,#C626,#C727
+FMHK NOP ;не 0 - перехват стоит
+
+; Длина TFC в кадрах 50 Гц: первый канал проходится без вывода, как его
+; читает FM-плеер, до метки конца #7F (#C008 ставит только обработчик первого
+; канала, и по ней WPLAYER берёт следующий трек). 0 - не ясно (нет конца,
+; дольше 65000 кадров или каша в данных).
+;o: HL
+TFCLEN LD DE,(#C1B0) : CALL TLCH : LD A,H : OR L : RET Z ;начало первого канала
+        LD A,(#C746) : CP 60 : RET NZ ;частота модуля
+        PUSH HL : LD DE,6 : LD BC,0 ;60 Гц: на 6 кадров плеера - 5 вызовов
+TL5 OR A : SBC HL,DE : JR C,TL6 : INC BC : JR TL5
+TL6 POP HL : OR A : SBC HL,BC
+        RET
+;i: DE - начало канала; o: HL - кадров до конца, 0 - не ясно
+TLCH LD HL,0 : LD (TLF),HL : XOR A : LD (TLREP),A
+        LD H,#80 : LD (TLCMD),HL ;не больше 32768 команд (каша в данных)
+TLFR LD HL,(TLF) : INC HL : LD (TLF),HL
+        LD A,H : CP #FE : JR NC,TLBAD
+        LD A,16 : LD (TLBUD),A
+        LD HL,TLREP : LD A,(HL) : OR A : JR Z,TLF1 ;повтор: счёт - кадрами
+        DEC (HL) : JR NZ,TLF1 : LD DE,(TLRET)
+TLF1 EX DE,HL : CALL TLRUN : EX DE,HL
+        JR C,TLEND
+        CPL : LD C,A : LD B,0 : LD HL,(TLF) : ADD HL,BC : LD (TLF),HL ;пропуск #FF-A
+        JR TLFR
+TLEND LD HL,(TLF) : LD A,H : CP #FE : RET C
+TLBAD LD HL,0
+        RET
+;Команды одного кадра (как #C1BF плеера). i: HL; o: HL - дальше, A - счётчик
+;пропуска (#FF - нет), CF - метка конца (или каша)
+TLRUN LD A,#FF : LD (TLSKP),A
+TLR0 LD A,(TLBUD) : DEC A : LD (TLBUD),A : JR Z,TLABT
+        PUSH HL : LD HL,(TLCMD) : DEC HL : LD (TLCMD),HL : LD A,H : OR L : POP HL : JR Z,TLABT
+        LD A,(HL) : INC HL
+        CP #7E : JR Z,TLR0 ;начало петли
+        CP #7F : SCF : RET Z ;конец
+        CP #BF : JR C,TLNRM
+        JR Z,TLSUB
+        CP #E0 : JR C,TLC0
+        INC A : JR Z,TLSUBS ;#FF
+        DEC A : LD (TLSKP),A : JR TLRT ;пропуск кадров
+TLC0 CP #D0 : JR NZ,TLRT ;сдвиг частоты
+        LD A,(HL) : INC HL : LD (TLREP),A ;повтор: кадров, BE смещение
+        LD B,(HL) : INC HL : LD C,(HL) : INC HL : LD (TLRET),HL : ADD HL,BC : JR TLR0
+TLNRM RRA : JR NC,$+4 : INC HL : INC HL ;частота
+        AND #1F : ADD A,A : LD C,A : LD B,0 : ADD HL,BC ;пары рег/знач
+TLRT LD A,(TLSKP) : OR A
+        RET
+TLSUB LD B,(HL) : INC HL : LD C,(HL) : INC HL : JR TLSB1 ;кадр по BE смещению
+TLSUBS LD B,#FF : LD C,(HL) : INC HL ;кадр по короткому смещению назад
+TLSB1 PUSH HL : ADD HL,BC : CALL TLRUN : POP HL
+        RET
+TLABT LD HL,#FFFF : LD (TLF),HL : SCF
+        RET
+TLCMD DW 0
+TLF DW 0
+TLRET DW 0
+TLREP NOP
+TLBUD NOP
+TLSKP NOP
+
+; Полоса TFC по времени: TMM*304/длина, без деления - накоплением по кадрам.
+;i: DE - TMM; o: BC - точек (0 - длина не ясна)
+TFCPBres LD HL,(PBTOT) : LD A,H : OR L : JR Z,TFPB9
+TFPB1 LD HL,(PBLAST) : OR A : SBC HL,DE : JR NC,TFPB8
+        ADD HL,DE : INC HL : LD (PBLAST),HL
+        LD HL,(PBACC) : LD BC,304 : ADD HL,BC : LD BC,(PBTOT)
+TFPB2 OR A : SBC HL,BC : JR C,TFPB3
+        PUSH HL : LD HL,(PBPIX) : INC HL : LD (PBPIX),HL : POP HL : JR TFPB2
+TFPB3 ADD HL,BC : LD (PBACC),HL
+        JR TFPB1
+TFPB8 LD BC,(PBPIX)
+        RET
+TFPB9 LD B,H : LD C,L
+        RET
+PBTOT DW 0 ;длина TFC в вызовах плеера (кадрах 50 Гц)
+PBLAST DW 0
+PBACC DW 0
+PBPIX DW 0
+
+; PBCLC KOSHI (длина в позициях для полосы), перенесён из основной части.
+; Длина - в E. У TFC и TFD длины в позициях нет - 0 (раньше оставалась от
+; прошлого трека); в смешанном MTC - длина AY1 (VT-плеер и модуль - в MDL2).
+;i: A' - MTCMZ, B - NOWT+1, E - длина сейчас; o: E
+PBCLCres EX AF,AF' : OR A : JR Z,PBCL0
+        LD A,2 : CALL PBCLpg : LD A,(VTDL+101) : PUSH AF
+        LD A,1 : CALL PBCLpg : POP AF : LD E,A
+        RET
+PBCLpg EX AF,AF' : LD A,65 : JP WLD
+PBCL0 PUSH BC : PUSH DE : LD A,1 : CALL PBCLpg : POP DE : POP BC
+        LD A,B
+; Claude - 2026-12-11 - end
+;CP 17:JR Z,PSMPB
+        CP 15 : JP Z,ET
+        CP 14 : JP Z,PT1
+        CP 13 : JP Z,PB11
+        CP 12 : JP Z,PB10
+        CP 11 : JP Z,PB9
+        CP 10 : JR Z,PB8
+        CP 9 : JR Z,PB7
+        CP 8 : JR Z,PB6
+        CP 7 : JR Z,PB5
+        CP 6 : JR Z,PB4
+        CP 5 : JR Z,PB3
+        CP 4 : JR Z,GTR
+        CP 2 : JR Z,FLS
+; Claude - 2026-12-11 - begin
+        CP 3 : JR Z,PB0 : CP 16 : RET NZ ;TFC, TFD
+PB0 XOR A : JR PB
+; Claude - 2026-12-11 - end
+;-------
+FLS LD HL,(FLSDL) : LD DE,1 : INC HL
+        XOR A
+        JR H0H-2
+
+PB3 LD A,(VTDL+101)
+        JR PB
+
+PB4 LD HL,FTDL+212
+        LD DE,2
+        JR H00
+
+PB5 LD HL,(PSCDL+71)
+        LD DE,PSCDL+1 : ADD HL,DE
+
+        LD DE,8
+H00 LD A,#FF
+        LD B,0
+H0H CP (HL) : JR Z,OH0
+        ADD HL,DE
+        DJNZ H0H
+OH0 XOR A
+        SUB B
+        JR PB
+
+PB6 LD HL,(SQDL+8) : LD DE,6
+        LD B,0
+HoH LD A,(HL) : INC HL
+        OR (HL)
+        JR Z,$+5 : ADD HL,DE : DJNZ HoH
+        XOR A
+        SUB B
+        DEC A
+        ADD A,A : ADD A,A
+        JR PB
+
+PB7 LD IX,STPDL : LD E,0
+        JR PB78
+PB8 LD IX,STDL : LD E,1
+PB78 LD C,(IX+1)
+        LD B,(IX+2)
+        ADD IX,BC
+        LD A,(IX) : ADD A,E
+        JR PB
+
+PB9 LD A,(ASCDL+8) : DEC A
+        JR PB
+
+GTR LD A,(GTDL+293)
+        JR PB
+
+PB10 LD A,(PT2DL+1)
+        JR PB
+
+PB11 LD A,(MMODUL+101)
+; Claude - 2026-12-11 - begin
+PB LD E,A
+; Claude - 2026-12-11 - end
+        RET
+
+PT1 LD A,(PT1DL+1) : JR PB
+
+ET LD HL,(ETDL+0) : LD DE,ETDL : ADD HL,DE
+        LD BC,#00FF
+HEH LD A,(HL) : CP C : JR Z,OHE
+        INC HL : CP #60 : JR NC,HEH
+        DJNZ HEH
+OHE XOR A
+        SUB B
+        JR PB
+
+; Claude - 2026-12-11 - begin
+; Перехват вывода FM-плеера TFC для индикатора (ставит FMSETres в MDL1 на
+; место кода запуска плеера). В порты - то же, что у плеера; по пути
+; запоминаются клавиши каналов (#28 и нажатие нотой), TL (#40-#4F) и
+; алгоритм (#B0-#B2), и что в этом кадре плеер играл (FMFR).
+        ENT
+FMHKS EQU $-COD2+#8000
+        DISP #C009
+FMFR NOP ;не 0 - плеер в этом кадре играл
+FMCNT NOP
+FMCB NOP
+FMST ;каналы по 8 байт: клавиша (не 0 - нажата), алгоритм, TL S1,S3,S2,S4;
+        DUP 6 ;сначала - как их оставляет INSTM (все TL - #7F)
+        DB 0,0,127,127,127,127,0,0
+        EDUP
+FMPLAY LD A,#FF : LD (FMFR),A : JP #C0F1 ;PLAYM
+;нажатие нотой (CALL вместо LD B,D:LD A,#28): канал - по старшему байту
+;возврата, #C2-#C7 - каналы 1-6
+FMK POP HL : PUSH HL
+        LD A,H : SUB #C2 : ADD A,A : ADD A,A : ADD A,A : ADD A,FMST&255
+        LD L,A : LD H,FMST/256 : LD (HL),#F0
+        LD B,D : LD A,#28
+        RET
+;пары рег/знач (JP вместо #C11F): A - пар, HL - они; чип - по возврату
+FMP LD (FMCNT),A
+        POP BC : PUSH BC : LD A,B : CP #C5 : LD A,FMST&255 : JR C,$+4 : LD A,FMST+24&255
+        LD (FMCB),A
+FMPQ LD A,(HL) : CP #28 : JR Z,FMP28
+        CP #40 : JR C,FMPO : CP #50 : JR C,FMPTL
+        CP #B0 : JR C,FMPO : CP #B3 : JR NC,FMPO
+        AND 3 : CALL FMPC : INC C : JR FMPV ;алгоритм
+FMPTL LD B,A : AND 3 : CP 3 : JR Z,FMPO
+        CALL FMPC : LD A,B : RRCA : RRCA : AND 3 : INC A : INC A : ADD A,C : LD C,A
+FMPV INC HL : LD A,(HL) : DEC HL
+FMPS LD B,FMST/256 : LD (BC),A
+FMPO LD C,#FD : LD B,D
+        IN F,(C) : JP M,$-2 : OUTI
+        IN F,(C) : JP M,$-2 : LD B,E : OUTI
+        LD A,(FMCNT) : DEC A : LD (FMCNT),A : JR NZ,FMPQ
+        RET
+FMP28 INC HL : LD A,(HL) : DEC HL : LD B,A : AND 3 : CP 3 : JR Z,FMPO
+        CALL FMPC : LD A,B : AND #F0 : JR FMPS
+FMPC ADD A,A : ADD A,A : ADD A,A : PUSH HL : LD HL,FMCB : ADD A,(HL) : POP HL : LD C,A
+        RET
+FMHKE
+        ASSERT FMHKE <= #C0F1
+        ENT
+        DISP #8000+$-COD2
+; Claude - 2026-12-11 - end
+;---------------------------------------
 TESTcod INCBIN "test.pt3.cdb"
 TESTend
 ;---------------------------------------
@@ -2590,6 +3063,11 @@ ASCDL EQU #C000+ASCLN
 SQDL EQU #C000+SQLN
 FMDL EQU #C000+FMLN
 VTDL EQU #C000+VTPL
+; Claude - 2026-12-11 - begin
+VTROUT EQU #C5AB ;VT-плеер: вывод регистров (LD DE,#FFBF:LD BC,#FFFD:LD HL,VTREGS),
+;                в него идут и с XOR A в #C5AA, и по JP #C5AB
+VTREGS EQU #C6AE ;его регистры AY 0-13
+; Claude - 2026-12-11 - end
 FLSDL EQU #C000+FLSLN
 FXDL EQU #C000+FXLN
 PT1DL EQU #C000+PT1LN
