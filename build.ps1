@@ -658,8 +658,33 @@ if (-not (Test-Path -LiteralPath $UnzipOutput -PathType Leaf)) {
     throw 'UNZIP.WMF was not created.'
 }
 
-# WPLAYER поставляется из побайтово проверенного эталона. Восстановленный
-# исходник пока не воспроизводит этот бинарник и в runtime не собирается.
+# Андрей Карпов (andykarpov) - 2026-12-10 - begin
+# WPLAYER 1.91 собирается из исходника KOSHI 1.89 (переведён в синтаксис
+# sjasmplus) с правками 1.91, восстановленными по его бинарнику; без правок
+# Improved он даёт побайтно WPLAYER.WMF 1.91 KOSHI. Блоки кода
+# лежат в файле по адресам ORG: образ пишет SAVEBIN в текущий каталог, поэтому
+# сборка идёт из Build. Тест сверяет заголовок, блоки плееров с прежним 1.81 и
+# вызовы WC с таблицей API в #6026 и без неё.
+$WPlayerProject = Join-Path $ProjectRoot 'source\plugins\wild_player'
+$WPlayerOutput = Join-Path $BuildDir 'WPLAYER.WMF'
+Remove-Item -LiteralPath $WPlayerOutput, (Join-Path $BuildDir 'WPLAYER.sym'),
+    (Join-Path $BuildDir 'WPLAYER.lst') -Force -ErrorAction SilentlyContinue
+Push-Location -LiteralPath (Join-Path $ProjectRootAlias 'Build')
+try {
+    & $SjasmPlus '--nologo' '--msg=err' `
+        "--sym=$ProjectRootAscii/Build/WPLAYER.sym" `
+        "--lst=$ProjectRootAscii/Build/WPLAYER.lst" `
+        "$ProjectRootAscii/source/plugins/wild_player/WPLAYER.ASM"
+} finally {
+    Pop-Location
+}
+if ($LASTEXITCODE -ne 0) { throw 'WPLAYER assembly failed.' }
+if (-not (Test-Path -LiteralPath $WPlayerOutput -PathType Leaf)) {
+    throw 'WPLAYER.WMF was not created.'
+}
+& python (Join-Path $WPlayerProject 'tests\test_wplayer.py') --out $BuildDir
+if ($LASTEXITCODE -ne 0) { throw 'WPLAYER tests failed.' }
+# Андрей Карпов (andykarpov) - 2026-12-10 - end
 
 # FTView собирается из локальных исходников и проверенного vendor SDK.
 # Проверки исполняют собранный Z80-код, сверяют поток DMA и границы страниц.
@@ -1224,6 +1249,7 @@ $TxtEditRuntime = Join-Path $ExeDir 'WC\TXTEDIT.WMF'
 [IO.File]::Copy($FtViewOutput, (Join-Path $FtViewProject 'ftview.wmf'), $true)
 [IO.File]::Copy($VideoPlOutput, (Join-Path $ExeDir 'WC\VIDEO_PL.WMF'), $true)
 [IO.File]::Copy($VideoPlOutput, (Join-Path $VideoPlProject 'video_pl.wmf'), $true)
+[IO.File]::Copy($WPlayerOutput, (Join-Path $ExeDir 'WC\WPLAYER.WMF'), $true)
 [IO.File]::Copy($FileCrOutput, (Join-Path $ExeDir 'WC\FILE_CR.WMF'), $true)
 [IO.File]::Copy($MounterOutput, (Join-Path $ExeDir 'WC\MOUNTER.WMF'), $true)
 [IO.File]::Copy($TxtHexOutput, (Join-Path $ExeDir 'WC\TXTVIEW.WMF'), $true)
@@ -1359,7 +1385,7 @@ if ($HashExitCode -ne 0) {
         'WC/TXTVIEW2.WMF', 'WC/TXTVIEW2.LIC', 'WC/UNZIP.WMF',
         'WC/CHKDSK.WMF', 'WC/FTVIEW.WMF', 'WC/VIDEO_PL.WMF', 'WC/PLM.WMF', 'WC/SETUP.WMF',
         'WC/FDI2FDD.WMF', 'WC/FORMAT.WMF', 'WC/FIND.WMF', 'WC/MENU.WMF', 'WC/FILE_CR.WMF',
-        'WC/TAPM.WMF', 'WC/MOUNTER.WMF', 'WC/wc.ini'
+        'WC/TAPM.WMF', 'WC/MOUNTER.WMF', 'WC/WPLAYER.WMF', 'WC/wc.ini'
     )
     $MismatchPaths = @($Mismatches | ForEach-Object { $_.path })
     $Unexpected = @($MismatchPaths | Where-Object { $ExpectedMismatchPaths -inotcontains $_ })
@@ -1389,7 +1415,7 @@ if ($HashExitCode -ne 0) {
             throw "Unexpected audit status for $($Mismatch.path): $($Mismatch.status)"
         }
     }
-    Write-Warning 'boot.$C, FILEX, TXTEDIT, TXTVIEW (renamed from RE), TXTVIEW2 with font license, UNZIP, CHKDSK, FTVIEW, VIDEO_PL, PLM plugin manager, SETUP settings plugin, FDI2FDD floppy writer, FORMAT disk formatter, FIND file search, MENU F2 menu with its editor, FILE_CR without the F2 menu, TAPM 0.69, MOUNTER 1.65, runtime config and Improved history intentionally differ from the reference; all other runtime files match.'
+    Write-Warning 'boot.$C, FILEX, TXTEDIT, TXTVIEW (renamed from RE), TXTVIEW2 with font license, UNZIP, CHKDSK, FTVIEW, VIDEO_PL, PLM plugin manager, SETUP settings plugin, FDI2FDD floppy writer, FORMAT disk formatter, FIND file search, MENU F2 menu with its editor, FILE_CR without the F2 menu, TAPM 0.69, MOUNTER 1.65, WPLAYER 1.91 from source, runtime config and Improved history intentionally differ from the reference; all other runtime files match.'
     # Ожидаемые отличия уже строго проверены. Не оставлять код 1
     # verify_hashes.py в $LASTEXITCODE: вызывающий автономный цикл иначе
     # ошибочно принимает успешно завершённую сборку за провал.
