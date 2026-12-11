@@ -1025,6 +1025,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Panel top clamp machine tests failed.' }
 & python (Join-Path $ProjectRoot 'tests\core32_unreal\test_resident_call.py')
 if ($LASTEXITCODE -ne 0) { throw 'Resident call machine tests failed.' }
 
+# API 82 (PB_PL) и адрес таблицы API в #6026, как в WC 1.11 KOSHI (2026-12-10).
+& python (Join-Path $ProjectRoot 'tests\core32_unreal\test_plugin_api_fux.py')
+if ($LASTEXITCODE -ne 0) { throw 'Plugin API FUX machine tests failed.' }
+
 & python (Join-Path $ProjectRoot 'tests\core32_unreal\test_wcini_version.py')
 if ($LASTEXITCODE -ne 0) { throw 'WCINI version compatibility tests failed.' }
 
