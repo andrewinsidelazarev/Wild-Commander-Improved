@@ -612,6 +612,26 @@ if ((Get-Item -LiteralPath $TxtHexOutput).Length -gt (512 + 0x2800)) {
 if ($LASTEXITCODE -ne 0) { throw 'TXT/HEX viewer machine regression tests failed.' }
 # Codex - 2026-07-17 - end
 
+# Андрей Карпов (andykarpov) - 2026-12-10 - begin
+# TAPM 0.69 собирается из исходника: 0.68 KOSHI с правками 0.69, восстановленными
+# по его бинарнику (zx-evo ee7de01, исходник не опубликован). Сборка побайтно
+# равна его TAPM.WMF 0.69. Тест исполняет загрузку файла по страницам.
+$TapmOutput = Join-Path $BuildDir 'TAPM.WMF'
+Push-Location -LiteralPath $ProjectRootAlias
+try {
+    & $SjasmPlus '--nologo' '--msg=err' `
+        "--raw=$ProjectRootAscii/Build/TAPM.WMF" `
+        "--sym=$ProjectRootAscii/Build/TAPM.sym" `
+        "--lst=$ProjectRootAscii/Build/TAPM.lst" `
+        "$ProjectRootAscii/source/plugins/tapsna/TAPM.ASM"
+} finally {
+    Pop-Location
+}
+if ($LASTEXITCODE -ne 0) { throw 'TAPM.ASM assembly failed.' }
+& python (Join-Path $ProjectRoot 'source\plugins\tapsna\tests\test_tapm.py') --out $BuildDir
+if ($LASTEXITCODE -ne 0) { throw 'TAPM tests failed.' }
+# Андрей Карпов (andykarpov) - 2026-12-10 - end
+
 # Графический просмотрщик VDAC2 собирается своим скриптом из source/plugins.
 # Его готовый WMF находится в корне каталога плагина; build хранит только
 # вспомогательные материалы. Ниже он включается в общий комплект exe/WC.
@@ -1179,6 +1199,7 @@ $TxtEditRuntime = Join-Path $ExeDir 'WC\TXTEDIT.WMF'
 [IO.File]::Copy($VideoPlOutput, (Join-Path $VideoPlProject 'video_pl.wmf'), $true)
 [IO.File]::Copy($FileCrOutput, (Join-Path $ExeDir 'WC\FILE_CR.WMF'), $true)
 [IO.File]::Copy($TxtHexOutput, (Join-Path $ExeDir 'WC\TXTVIEW.WMF'), $true)
+[IO.File]::Copy($TapmOutput, (Join-Path $ExeDir 'WC\TAPM.WMF'), $true)
 [IO.File]::Copy($TxtHexVdac2Output, (Join-Path $ExeDir 'WC\TXTVIEW2.WMF'), $true)
 [IO.File]::Copy((Join-Path $TxtHexVdac2Project 'fonts\OFL.txt'),
     (Join-Path $ExeDir 'WC\TXTVIEW2.LIC'), $true)
@@ -1310,7 +1331,7 @@ if ($HashExitCode -ne 0) {
         'WC/TXTVIEW2.WMF', 'WC/TXTVIEW2.LIC', 'WC/UNZIP.WMF',
         'WC/CHKDSK.WMF', 'WC/FTVIEW.WMF', 'WC/VIDEO_PL.WMF', 'WC/PLM.WMF', 'WC/SETUP.WMF',
         'WC/FDI2FDD.WMF', 'WC/FORMAT.WMF', 'WC/FIND.WMF', 'WC/MENU.WMF', 'WC/FILE_CR.WMF',
-        'WC/wc.ini'
+        'WC/TAPM.WMF', 'WC/wc.ini'
     )
     $MismatchPaths = @($Mismatches | ForEach-Object { $_.path })
     $Unexpected = @($MismatchPaths | Where-Object { $ExpectedMismatchPaths -inotcontains $_ })
@@ -1340,7 +1361,7 @@ if ($HashExitCode -ne 0) {
             throw "Unexpected audit status for $($Mismatch.path): $($Mismatch.status)"
         }
     }
-    Write-Warning 'boot.$C, FILEX, TXTEDIT, TXTVIEW (renamed from RE), TXTVIEW2 with font license, UNZIP, CHKDSK, FTVIEW, VIDEO_PL, PLM plugin manager, SETUP settings plugin, FDI2FDD floppy writer, FORMAT disk formatter, FIND file search, MENU F2 menu with its editor, FILE_CR without the F2 menu, runtime config and Improved history intentionally differ from the reference; all other runtime files match.'
+    Write-Warning 'boot.$C, FILEX, TXTEDIT, TXTVIEW (renamed from RE), TXTVIEW2 with font license, UNZIP, CHKDSK, FTVIEW, VIDEO_PL, PLM plugin manager, SETUP settings plugin, FDI2FDD floppy writer, FORMAT disk formatter, FIND file search, MENU F2 menu with its editor, FILE_CR without the F2 menu, TAPM 0.69, runtime config and Improved history intentionally differ from the reference; all other runtime files match.'
     # Ожидаемые отличия уже строго проверены. Не оставлять код 1
     # verify_hashes.py в $LASTEXITCODE: вызывающий автономный цикл иначе
     # ошибочно принимает успешно завершённую сборку за провал.
