@@ -13,7 +13,7 @@ SPG и WMF. Плагины добавляют работу с архивами, 
 В репозитории находятся исходники, готовый комплект для запуска,
 скрипт сборки, тесты и документация.
 
-**Текущий выпуск:** [v1.11i от 10 декабря 2026 года](https://github.com/andrewinsidelazarev/Wild-Commander-Improved/releases/tag/v1.11i-2026-12-10).
+**Текущий выпуск:** [v1.11i от 11 декабря 2026 года](https://github.com/andrewinsidelazarev/Wild-Commander-Improved/releases/tag/v1.11i-2026-12-11).
 
 **Быстрые ссылки:** [готовый `boot.$C`](exe/boot.$C) ·
 [FORMAT — разметка дисков в FAT32](source/plugins/format/README.md) ·
@@ -27,6 +27,25 @@ SPG и WMF. Плагины добавляют работу с архивами, 
 [аудит и ограничения](source/CORE32_audit.md).
 
 ## Зачем обновляться
+
+В выпуске **v1.11i от 2026-12-11**:
+
+- **Wild Player 1.92:** MTC — с TS-FM (ZX-MultiSound) TFC и AY-дорожки
+  звучат вместе; у TFC столбики каналов FM и полоса по времени; плей лист
+  с опциями `-repeat`, `-mode`, `-stop`, «N/всего» и курсором на играющем
+  модуле (исходник KOSHI 1.89 с правками 1.91 — Андрей Карпов);
+- **FTView:** большие JPEG, PNG и DXP снова показываются на настоящем
+  FT812; видеорежим FT812 — опцией `-mode` (Андрей Карпов);
+- TAPM 0.69 и TR-DOS Mounter 1.65 (QC 3.20) из исходников KOSHI
+  (Андрей Карпов);
+- строка `wc.ini` без опций больше не получает опции строки выше;
+- для авторов плагинов: `#6026` — адрес таблицы функций API, API 82 —
+  индикатор прогресса на рамке окна, как в WC 1.11 KOSHI.
+
+**Обязательно обновить** `boot.$C`, `WC/WPLAYER.WMF`, `WC/FTVIEW.WMF`,
+`WC/TAPM.WMF` и `WC/MOUNTER.WMF`; `WC/FILEX.WMF` и `WC/PLM.WMF` — из выпуска
+от 2026-12-10. `wc.ini` и остальные файлы — как в выпуске от 2026-12-10.
+[Изменения выпуска](docs/releases/v1.11i-2026-12-11.md).
 
 В выпуске **v1.11i от 2026-12-10** (исправления Андрея Карпова):
 
@@ -283,7 +302,8 @@ Up/Down собирают только новую строку; на `nedoos.txt`
    короткое имя с «~1», и загрузчик Evo писал «boot.$c NOT FOUND!».
 3. В каталог `WC` скопируйте из [exe/WC](exe/WC) `FILEX.WMF`, `PLM.WMF`,
    `SETUP.WMF`, `UNZIP.WMF`, `FTVIEW.WMF`, `VIDEO_PL.WMF`, `TXTVIEW.WMF`,
-   `TXTVIEW2.WMF`, `TXTEDIT.WMF`, `FILE_CR.WMF`, `MENU.WMF` и `FIND.WMF`.
+   `TXTVIEW2.WMF`, `TXTEDIT.WMF`, `FILE_CR.WMF`, `MENU.WMF`, `FIND.WMF`,
+   `WPLAYER.WMF`, `TAPM.WMF` и `MOUNTER.WMF`.
    `boot.$C`, `FILEX.WMF` и `PLM.WMF` ставятся только вместе: без FILEX той же
    сборки WC останавливается с сообщением. `FILE_CR.WMF` и `MENU.WMF` —
    тоже вместе: прежний `FILE_CR.WMF` сам давал меню F2.
@@ -309,12 +329,13 @@ Up/Down собирают только новую строку; на `nedoos.txt`
 7. Для отката запишите сохранённые старые `boot.$C` и каталог `WC`: миграции
    данных нет.
 
-Относительно исходного комплекта v1.10 побайтно совпадают 20 runtime-файлов.
+Относительно исходного комплекта v1.10 побайтно совпадают 17 runtime-файлов.
 Намеренно отличаются `boot.$C`, `Help.txt`, `WC/wc.ini`, `WC/FTVIEW.WMF`,
-`WC/TXTEDIT.WMF`, `WC/VIDEO_PL.WMF`, `WC/FILE_CR.WMF`, `WC_History.txt`,
-`WC_todo.txt`; новые — `WC/FILEX.WMF`, `WC/PLM.WMF`, `WC/SETUP.WMF`,
-`WC/UNZIP.WMF`, `WC/CHKDSK.WMF`, `WC/FDI2FDD.WMF`, `WC/FORMAT.WMF`,
-`WC/MENU.WMF`, `WC/FIND.WMF`, `WC/TXTVIEW.WMF`, `WC/TXTVIEW2.WMF`, `WC/TXTVIEW2.LIC`;
+`WC/TXTEDIT.WMF`, `WC/VIDEO_PL.WMF`, `WC/FILE_CR.WMF`, `WC/WPLAYER.WMF`,
+`WC/TAPM.WMF`, `WC/MOUNTER.WMF`, `WC_History.txt`, `WC_todo.txt`; новые —
+`WC/FILEX.WMF`, `WC/PLM.WMF`, `WC/SETUP.WMF`, `WC/UNZIP.WMF`, `WC/CHKDSK.WMF`,
+`WC/FDI2FDD.WMF`, `WC/FORMAT.WMF`, `WC/MENU.WMF`, `WC/FIND.WMF`, `WC/TXTVIEW.WMF`,
+`WC/TXTVIEW2.WMF`, `WC/TXTVIEW2.LIC`;
 прежний `WC/RE.WMF` заменён на `WC/TXTVIEW.WMF`. `Build/CORE32_EXT.bin`,
 `Build/CORE32_EXT.CPD`, `CORE32T.WMF`, `FILEXT.WMF` и `FILEXNST.WMF` на носитель
 копировать не нужно: это встроенные части или тестовые артефакты.
@@ -478,10 +499,10 @@ F7. После выхода тестового плагина с кодом `3` 
 Все модули лежат рядом в `source`. Исторический baseline собирался SJASMPlus
 1.21 побайтно точно; активный улучшенный `boot.$C` намеренно отличается:
 
-- неизменённые прежние runtime-файлы: 20 `MATCH`;
+- неизменённые прежние runtime-файлы: 17 `MATCH`;
 - намеренно изменены `boot.$C`, `Help.txt`, `WC/wc.ini`, `WC/FTVIEW.WMF`,
-  `WC/TXTEDIT.WMF`, `WC/VIDEO_PL.WMF`, `WC/FILE_CR.WMF`, `WC_History.txt`,
-  `WC_todo.txt`;
+  `WC/TXTEDIT.WMF`, `WC/VIDEO_PL.WMF`, `WC/FILE_CR.WMF`, `WC/WPLAYER.WMF`,
+  `WC/TAPM.WMF`, `WC/MOUNTER.WMF`, `WC_History.txt`, `WC_todo.txt`;
 - новые `WC/FILEX.WMF`, `WC/PLM.WMF`, `WC/SETUP.WMF`, `WC/TXTVIEW.WMF`,
   `WC/TXTVIEW2.WMF`, `WC/TXTVIEW2.LIC`, `WC/UNZIP.WMF`, `WC/CHKDSK.WMF`,
   `WC/FDI2FDD.WMF`, `WC/FORMAT.WMF`, `WC/MENU.WMF` и `WC/FIND.WMF` отмечены
