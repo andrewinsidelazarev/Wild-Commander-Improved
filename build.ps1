@@ -738,7 +738,7 @@ if ($LASTEXITCODE -ne 0) { throw 'VIDEO_PL tests failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'VIDEO_PL FT812 tests failed.' }
 # Claude - 2026-09-24 - end
 
-# Андрей Карпов (andykarpov) - 2026-12-10 - begin
+# Андрей Карпов (andykarpov) - 2026-12-10 - begin (PR #16)
 # GSPLAYER собирается из исходника KOSHI (переведён в синтаксис sjasmplus);
 # без правок Improved он даёт побайтно его GSPLAYER.WMF. Тест сверяет заголовок
 # и проверку SD на NGS, исполняя вход плагина. Блоки кода лежат в файле по адресам ORG: образ пишет SAVEBIN в текущий

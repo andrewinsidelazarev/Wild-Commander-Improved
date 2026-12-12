@@ -1,7 +1,7 @@
 ;Sound Player v0.997
 ;(C) KOSHI/MGN/2026
 ;---------------------------------------
-; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin (PR #16)
 ; GSPLAYER (Sound Player) 0.998 KOSHI. Исходник 0.997 (zx-evo 4cd2b81,
 ; plugins/gsplayer), переведённый в синтаксис sjasmplus (karabas-wc
 ; tools/koshi2sjasm.py), с правками 0.998, восстановленными по его бинарнику
@@ -147,7 +147,7 @@ PLUGIN LD (DAHL),HL : LD (DADE),DE
 
         LD A,(EXTnow+1) : CP EXTMIDI : JP Z,MIDIMUZ
         CP EXTDMM : JP Z,DMMMUZ
-; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin (PR #16)
         LD A,(EXTnow+1) : CP EXTMIDI : CALL C,DEVCHE : RET Z ;MOD, WAV, MP3
 ; Андрей Карпов (andykarpov) - 2026-12-10 - end
 
@@ -1523,7 +1523,7 @@ DIVa SLL C : RLA : ADC HL,HL : SBC HL,DE : JR NC,$+4 : ADD HL,DE
         RET
 
 ;---------------------------------------
-; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin (PR #16)
 ; Из GSPLAYER 0.993: с SD на NGS не играть (окно с ошибкой, ждать клавишу).
 DEVCHE LD A,(IX+29) : CP 2 : RET NZ
 
@@ -1773,7 +1773,7 @@ ERWND DB 3+16+128,0
         DB 0,0 ;      LINES
 ;-------
 TXT2 DS CONTLNG
-; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin (PR #16)
 TXTER DB "CAN'T PLAY FROM SD(NGS)!!!"
 ; Андрей Карпов (andykarpov) - 2026-12-10 - end
 
@@ -2274,7 +2274,7 @@ STRDMM INCLUDE "DMM.ASM"
 END_DMM
 ;---------------------------------------
         ENT
-; Андрей Карпов (andykarpov) - 2026-12-10 - begin
+; Андрей Карпов (andykarpov) - 2026-12-10 - begin (PR #16)
 GSPLAYER_END
         SAVEBIN "GSPLAYER.WMF",PLUGHEAD,GSPLAYER_END-PLUGHEAD
 ; Андрей Карпов (andykarpov) - 2026-12-10 - end
