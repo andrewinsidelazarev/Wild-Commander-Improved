@@ -15,51 +15,51 @@
 
 ;ZX-side ports
 
-GSCOM   EQU #BB
+GSCOM EQU #BB
 ; write-only, command for NGS
 
-GSSTAT  EQU #BB
+GSSTAT EQU #BB
 ; read-only, command and data bits
 ; (positions given immediately below)
 
-B_CBIT  EQU 0; Command position
-M_CBIT  EQU 1; BIT:AND Mask
+B_CBIT EQU 0 ; Command position
+M_CBIT EQU 1 ; BIT:AND Mask
 
-B_DBIT  EQU 7;   Data position
-M_DBIT  EQU #80; BIT and mask
+B_DBIT EQU 7 ;   Data position
+M_DBIT EQU #80 ; BIT and mask
 
-GSDAT   EQU #B3
+GSDAT EQU #B3
 ; read-write
 ; data transfer register for NGS
 
-GSCTR   EQU #33
+GSCTR EQU #33
 ; write-only, control register for NGS:
 ; constants available given immediately
 ; below
 
-C_GRST  EQU #80
+C_GRST EQU #80
 ; reset constant to be written into
 
-C_GNMI  EQU #40
+C_GNMI EQU #40
 ; NMI constant to be written into GSCTR
 
-C_GLED  EQU #20
+C_GLED EQU #20
 ; LED toggle constant
 
 ;---------------------------------------
 
 ;GS-side ports
 
-MPAG    EQU #00
+MPAG EQU #00
 ; write-only, Memory PAGe ;port (big
 ; pages at 8000-FFFF or small
 ; at 8000-BFFF)
 
-MPAGEX  EQU #10
+MPAGEX EQU #10
 ; write-only, Memory PAGe EXtended
 ; (only small pages at C000-FFFF)
 
-ZXCMD   EQU #01
+ZXCMD EQU #01
 ; read-only, ZX CoMmanD port: here is
 ; the byte written by ZX into GSCOM
 
@@ -75,7 +75,7 @@ ZXDATWR EQU #03
 ; GSDAT upon writing here, data bit is
 ; set
 
-ZXSTAT  EQU #04
+ZXSTAT EQU #04
 ; read-only, read ZX STATus: command and
 ; data bits. positions are defined by
 ; *_CBIT and *_DBIT above
@@ -86,14 +86,14 @@ CLRCBIT EQU #05
 ; CLeaRed
 
 
-VOL1    EQU #06
-VOL2    EQU #07
-VOL3    EQU #08
-VOL4    EQU #09
-VOL5    EQU #16
-VOL6    EQU #17
-VOL7    EQU #18
-VOL8    EQU #19
+VOL1 EQU #06
+VOL2 EQU #07
+VOL3 EQU #08
+VOL4 EQU #09
+VOL5 EQU #16
+VOL6 EQU #17
+VOL7 EQU #18
+VOL8 EQU #19
 ; write-only, volumes for sound
 ; channels 1-8
 
@@ -108,23 +108,23 @@ VOL8    EQU #19
 ; functionality in future firmware
 ; releases.
 
-DPORT1  EQU #0A; DAMNPORT1
+DPORT1 EQU #0A ; DAMNPORT1
 ; writing or reading this port sets data
 ; bit to the inverse of bit 0 into MPAG
 ; port
 
-DPORT2  EQU #0B; DAMNPORT2
+DPORT2 EQU #0B ; DAMNPORT2
 ; the same as DAMNPORT1, but instead
 ; command bit involved, which is made
 ; equal to 5th bit of VOL4
 
-LEDCTR  EQU #01
+LEDCTR EQU #01
 ; write-only, controls on-board LED.
 ; D0=0 - LED is on,
 ; D0=1 - LED is off
 ; reset state is LED on.
 
-GSCFG0  EQU #0F
+GSCFG0 EQU #0F
 ; read-write, GS ConFiG port 0: acts as
 ; memory cell, reads previously written
 ; value. Bits and fields follow:
@@ -140,9 +140,9 @@ B_RAMRO EQU 1
 ; (zeroth big page) are write-protected
 M_RAMRO EQU 2
 
-B_8CHAN EQU 2; B_8CHANS
+B_8CHAN EQU 2 ; B_8CHANS
 ; =1 - 8 channels mode
-M_8CHAN EQU 4; M_8CHANS
+M_8CHAN EQU 4 ; M_8CHANS
 
 B_EXPAG EQU 3
 ; =1 - extended paging: both MPAG and
@@ -150,29 +150,29 @@ B_EXPAG EQU 3
 ; windows
 M_EXPAG EQU 8
 
-B_CKSL0 EQU 4;   B_CKSEL0
+B_CKSL0 EQU 4 ;   B_CKSEL0
 ; these bits should be set according to
 ; the C_**MHZ constants below
-M_CKSL0 EQU #10; M_CKSEL0
+M_CKSL0 EQU #10 ; M_CKSEL0
 
-B_CKSL1 EQU 5;   B_CKSEL1
-M_CKSL1 EQU #20; M_CKSEL1
+B_CKSL1 EQU 5 ;   B_CKSEL1
+M_CKSL1 EQU #20 ; M_CKSEL1
 
 C_10MHZ EQU #30
 C_12MHZ EQU #10
 C_20MHZ EQU #20
 C_24MHZ EQU #00
 
-B_PAN4C EQU 6; B_PAN4CH
+B_PAN4C EQU 6 ; B_PAN4CH
 ; =1 - 4 channels, panning (every
 ; channel is on left and right with two
 ; volumes)
-M_PAN4C EQU #40; M_PAN4CH
+M_PAN4C EQU #40 ; M_PAN4CH
 
-B_SNCLR EQU 7; B_SETNCLR
-M_SNCLR EQU #80; M_SETNCLR
+B_SNCLR EQU 7 ; B_SETNCLR
+M_SNCLR EQU #80 ; M_SETNCLR
 
-SCTRL   EQU #11
+SCTRL EQU #11
 ; Serial ConTRoL: read-write, read:
 ; current state of below bits, write -
 ; see GS_info
@@ -186,16 +186,16 @@ M_MCNCS EQU 2
 B_MPXRS EQU 2
 M_MPXRS EQU 4
 
-B_MCSP0 EQU 3; B_MCSPD0
-M_MCSP0 EQU 8; M_MCSPD0
+B_MCSP0 EQU 3 ; B_MCSPD0
+M_MCSP0 EQU 8 ; M_MCSPD0
 
 B_MDHLF EQU 4
 M_MDHLF EQU #10
 
-B_MCSP1 EQU 5;   B_MCSPD1
-M_MCSP1 EQU #20; M_MCSPD1
+B_MCSP1 EQU 5 ;   B_MCSPD1
+M_MCSP1 EQU #20 ; M_MCSPD1
 
-SSTAT   EQU #12
+SSTAT EQU #12
 ; Serial STATus: read-only, reads state
 ; of below bits
 
@@ -205,8 +205,8 @@ M_MDDRQ EQU 1
 B_SDDET EQU 1
 M_SDDET EQU 2
 
-B_SDWP  EQU 2
-M_SDWP  EQU 4
+B_SDWP EQU 2
+M_SDWP EQU 4
 
 B_MCRDY EQU 3
 M_MCRDY EQU 8

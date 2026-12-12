@@ -738,6 +738,32 @@ if ($LASTEXITCODE -ne 0) { throw 'VIDEO_PL tests failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'VIDEO_PL FT812 tests failed.' }
 # Claude - 2026-09-24 - end
 
+# Андрей Карпов (andykarpov) - 2026-12-10 - begin
+# GSPLAYER собирается из исходника KOSHI (переведён в синтаксис sjasmplus);
+# без правок Improved он даёт побайтно его GSPLAYER.WMF. Тест сверяет заголовок
+# и проверку SD на NGS, исполняя вход плагина. Блоки кода лежат в файле по адресам ORG: образ пишет SAVEBIN в текущий
+# каталог, поэтому сборка идёт из Build.
+$GsPlayerProject = Join-Path $ProjectRoot 'source\plugins\gsplayer'
+$GsPlayerOutput = Join-Path $BuildDir 'GSPLAYER.WMF'
+Remove-Item -LiteralPath $GsPlayerOutput, (Join-Path $BuildDir 'GSPLAYER.sym'),
+    (Join-Path $BuildDir 'GSPLAYER.lst') -Force -ErrorAction SilentlyContinue
+Push-Location -LiteralPath (Join-Path $ProjectRootAlias 'Build')
+try {
+    & $SjasmPlus '--nologo' '--msg=err' `
+        "--sym=$ProjectRootAscii/Build/GSPLAYER.sym" `
+        "--lst=$ProjectRootAscii/Build/GSPLAYER.lst" `
+        "$ProjectRootAscii/source/plugins/gsplayer/PLUGGS.ASM"
+} finally {
+    Pop-Location
+}
+if ($LASTEXITCODE -ne 0) { throw 'GSPLAYER assembly failed.' }
+if (-not (Test-Path -LiteralPath $GsPlayerOutput -PathType Leaf)) {
+    throw 'GSPLAYER.WMF was not created.'
+}
+& python (Join-Path $GsPlayerProject 'tests\test_gsplayer.py') --out $BuildDir
+if ($LASTEXITCODE -ne 0) { throw 'GSPLAYER tests failed.' }
+# Андрей Карпов (andykarpov) - 2026-12-10 - end
+
 # Claude - 2026-09-24 - begin
 # PLM — менеджер загрузки плагинов: резидент в одну страницу, который держит
 # плагины на диске и подгружает их при запуске. Он переписывает в RAM пять
@@ -1253,6 +1279,7 @@ $TxtEditRuntime = Join-Path $ExeDir 'WC\TXTEDIT.WMF'
 [IO.File]::Copy($TxtEditOutput, $TxtEditRuntime, $true)
 [IO.File]::Copy($FtViewOutput, (Join-Path $ExeDir 'WC\FTVIEW.WMF'), $true)
 [IO.File]::Copy($FtViewOutput, (Join-Path $FtViewProject 'ftview.wmf'), $true)
+[IO.File]::Copy($GsPlayerOutput, (Join-Path $ExeDir 'WC\GSPLAYER.WMF'), $true)
 [IO.File]::Copy($VideoPlOutput, (Join-Path $ExeDir 'WC\VIDEO_PL.WMF'), $true)
 [IO.File]::Copy($VideoPlOutput, (Join-Path $VideoPlProject 'video_pl.wmf'), $true)
 [IO.File]::Copy($WPlayerOutput, (Join-Path $ExeDir 'WC\WPLAYER.WMF'), $true)
@@ -1391,7 +1418,7 @@ if ($HashExitCode -ne 0) {
         'WC/TXTVIEW2.WMF', 'WC/TXTVIEW2.LIC', 'WC/UNZIP.WMF',
         'WC/CHKDSK.WMF', 'WC/FTVIEW.WMF', 'WC/VIDEO_PL.WMF', 'WC/PLM.WMF', 'WC/SETUP.WMF',
         'WC/FDI2FDD.WMF', 'WC/FORMAT.WMF', 'WC/FIND.WMF', 'WC/MENU.WMF', 'WC/FILE_CR.WMF',
-        'WC/TAPM.WMF', 'WC/MOUNTER.WMF', 'WC/WPLAYER.WMF', 'WC/wc.ini'
+        'WC/TAPM.WMF', 'WC/MOUNTER.WMF', 'WC/WPLAYER.WMF', 'WC/GSPLAYER.WMF', 'WC/wc.ini'
     )
     $MismatchPaths = @($Mismatches | ForEach-Object { $_.path })
     $Unexpected = @($MismatchPaths | Where-Object { $ExpectedMismatchPaths -inotcontains $_ })
@@ -1421,7 +1448,7 @@ if ($HashExitCode -ne 0) {
             throw "Unexpected audit status for $($Mismatch.path): $($Mismatch.status)"
         }
     }
-    Write-Warning 'boot.$C, FILEX, TXTEDIT, TXTVIEW (renamed from RE), TXTVIEW2 with font license, UNZIP, CHKDSK, FTVIEW, VIDEO_PL, PLM plugin manager, SETUP settings plugin, FDI2FDD floppy writer, FORMAT disk formatter, FIND file search, MENU F2 menu with its editor, FILE_CR without the F2 menu, TAPM 0.69, MOUNTER 1.65, WPLAYER 1.91 from source, runtime config and Improved history intentionally differ from the reference; all other runtime files match.'
+    Write-Warning 'boot.$C, FILEX, TXTEDIT, TXTVIEW (renamed from RE), TXTVIEW2 with font license, UNZIP, CHKDSK, FTVIEW, VIDEO_PL, PLM plugin manager, SETUP settings plugin, FDI2FDD floppy writer, FORMAT disk formatter, FIND file search, MENU F2 menu with its editor, FILE_CR without the F2 menu, TAPM 0.69, MOUNTER 1.65, WPLAYER 1.91 from source, GSPLAYER 0.998, runtime config and Improved history intentionally differ from the reference; all other runtime files match.'
     # Ожидаемые отличия уже строго проверены. Не оставлять код 1
     # verify_hashes.py в $LASTEXITCODE: вызывающий автономный цикл иначе
     # ошибочно принимает успешно завершённую сборку за провал.
