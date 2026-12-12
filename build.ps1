@@ -763,6 +763,12 @@ if (-not (Test-Path -LiteralPath $GsPlayerOutput -PathType Leaf)) {
 & python (Join-Path $GsPlayerProject 'tests\test_gsplayer.py') --out $BuildDir
 if ($LASTEXITCODE -ne 0) { throw 'GSPLAYER tests failed.' }
 # Андрей Карпов (andykarpov) - 2026-12-10 - end
+# Claude - 2026-12-12 - begin
+# WAV: заголовок, шаг GS, прореживание, обработка блока и хвост данных —
+# код хоста исполняется на z80 и сверяется с моделью.
+& python (Join-Path $GsPlayerProject 'tests\test_wav.py') --out $BuildDir
+if ($LASTEXITCODE -ne 0) { throw 'GSPLAYER WAV tests failed.' }
+# Claude - 2026-12-12 - end
 
 # Claude - 2026-09-24 - begin
 # PLM — менеджер загрузки плагинов: резидент в одну страницу, который держит

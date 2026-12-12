@@ -131,7 +131,19 @@ LOBU EQU #C000
 ;---------------------------------------
 PLUGIN LD (DAHL),HL : LD (DADE),DE
         LD (FILENAME),BC
+; Claude - 2026-12-12 - begin
+; HL' — номер файла в панели (от 1), DE' — число объектов панели: на выходе
+; из последнего «следующий файл» не просится (см. GAF).
+        EXX : LD (PLNUM),HL : LD (PLCNT),DE : EXX
+; Claude - 2026-12-12 - end
         EX AF,AF' : LD (EXTnow+1),A
+; Claude - 2026-12-12 - begin
+; GS, ждущий следующий WAV (WRES), годится только для WAV: прочие форматы
+; сбрасывают его своими командами в ПЗУ.
+        CP 1 : JR Z,PLWAV
+        XOR A : LD (WRES),A
+PLWAV
+; Claude - 2026-12-12 - end
 
         LD L,H : LD H,E
         SRL D : RR H : RR L : SRL D : RR H : RR L : SRL D : RR H : RR L
@@ -154,6 +166,11 @@ PLUGIN LD (DAHL),HL : LD (DADE),DE
         LD A,(GSENA) : CP #FF : CALL Z,GSFET
         LD A,(GSENA) : OR A : JP NZ,NOGS
 
+; Claude - 2026-12-12 - begin
+        LD A,(WRES) : OR A : JR Z,PLGI
+        CALL GLIN1 : JR EXTnow ;GS ждёт WAV — сброс увёл бы его в ПЗУ
+PLGI
+; Claude - 2026-12-12 - end
         CALL GLOBAL_INITS
 EXTnow LD A,0
         OR A : JR Z,MODMUZ
@@ -163,6 +180,9 @@ EXTnow LD A,0
 
 GLOBAL_INITS
         LD A,GS_SOFTRESET : CALL SNDCOM ;0.998
+; Claude - 2026-12-12 - begin
+GLIN1 ;вход без сброса GS (GS ждёт WAV)
+; Claude - 2026-12-12 - end
         LD HL,#FFFF : LD (TMM),HL
         LD HL,TMMI : LD A,#FF : CALL INT_PL
 
@@ -222,6 +242,18 @@ GAFF PUSH IX : LD A,(EXTnow+1) : LD IX,MODWND : OR A : CALL Z,RRESB
         POP IX : CALL RRESB
 GAF2 CALL DEFNT
 GAF LD A,(ESTAT)
+; Claude - 2026-12-12 - begin
+; «Следующий файл» (A=2) на последнем файле каталога WC открывает тот же файл
+; заново: курсору некуда идти. Клавиши плеер читает только после первых 64 КБ
+; файла, и короткий последний файл крутился без конца, Esc не действовал.
+; Теперь с последнего файла — выход в панель.
+        CP 2 : RET NZ
+        PUSH HL : PUSH DE
+        LD HL,(PLNUM) : LD DE,(PLCNT) : OR A : SBC HL,DE
+        POP DE : POP HL
+        RET C
+        XOR A
+; Claude - 2026-12-12 - end
         RET
 ;-------
 MGAFF CALL MUTEGS : JR GAFF
@@ -1258,29 +1290,32 @@ EL3 ADD IX,DE : DEC C : JR NZ,EL1
 WAVMUZ LD IX,MN2WND : CALL PRWOW
         LD HL,LOBU2 : LD B,1 : CALL LOAD512
 
-        LD BC,(LOBU2+24) ;4 BYTES!
-;-------
-        EXX : LD HL,WAV_8000 : EXX : LD HL,8000 : LD DE,#0504 : OR A : SBC HL,BC : JR Z,GC
-        EXX : LD HL,WAV_11025 : EXX : LD HL,11025 : LD DE,#0403 : OR A : SBC HL,BC : JR Z,GC
-        EXX : LD HL,WAV_16000 : EXX : LD HL,16000 : LD DE,#0302 : OR A : SBC HL,BC : JR Z,GC ;TMP
-        EXX : LD HL,WAV_22050 : EXX : LD HL,22050 : LD DE,#0102 : OR A : SBC HL,BC : JR Z,GC
-        EXX : LD HL,WAV_44100 : EXX : LD HL,44100 : LD DE,#0101 : OR A : SBC HL,BC : JR Z,GC ;37.5KHz!
-;-------
-GC LD A,(LOBU2+22)
-        LD BC,WAV_MONO
-        LD HL,#0000 : CP 1 : JR Z,CHANLZ
-        LD BC,WAV_STEREO
-        LD HL,#7E23 : CP 2 : JR Z,CHANLZ
-
-CHANLZ LD (TOGS+5),HL ;STEREO
-        LD (TOGS+3),DE ;FREQ
-
-        LD (WAV_CHAN),BC : EXX : LD (WAV_FREQ),HL
+; Claude - 2026-12-12 - begin
+; Частота WAV. Прежде частота бралась по таблице (8000 / 11025 / 16000 /
+; 22050 / 44100) числом прерываний GS на отсчёт: 44100 и любая неизвестная
+; играли на 37500 (на 15% медленнее), 22050 и 11025 — на 2% быстрее, 8000 —
+; на 8%. Теперь заголовок разбирается по блокам «fmt » и «data» (частота,
+; каналы, разрядность), шаг по файлу на прерывание GS (37500 в секунду)
+; считается из частоты, а файл чаще 37500 Гц хост прореживает до неё.
+; 16 бит — старший байт отсчёта. Стерео чаще 25000 Гц сводится в моно:
+; классический GS на 12 МГц больше двух байтов на кадр не успевает принять.
+        CALL WAVHDR
+        CALL WAVSET
+        CALL WSPAN
+; Claude - 2026-12-12 - end
         LD HL,MODE2 : LD DE,EDITOR0 : CALL FILE_INFO
         LD HL,WAV_MODE : LD DE,#050A : CALL TXTPR
 
         CALL PBSHW
 
+; Claude - 2026-12-12 - begin
+; GS после прошлого WAV ждёт следующий (WRES): условный байт, ответ — и код
+; грузится сразу, без сброса GS. Ответа нет — обычный путь через ПЗУ.
+        LD A,(WRES) : OR A : JR Z,WFULL
+        XOR A : LD (WRES),A
+        CALL WHAND : JR Z,WLOAD
+WFULL
+; Claude - 2026-12-12 - end
         XOR A
         OUT (#B3),A
         OUT (#BB),A
@@ -1288,6 +1323,9 @@ CHANLZ LD (TOGS+5),HL ;STEREO
 
         LD A,#F3 : CALL SENDCOM
 
+; Claude - 2026-12-12 - begin
+WLOAD ;сюда — после ответа загрузчика GS (WHAND)
+; Claude - 2026-12-12 - end
         LD A,#00 : OUT (#B3),A
         LD A,#14 : CALL SENDCOM : CALL GSWD
         LD A,#02 : CALL SENDDAT
@@ -1324,6 +1362,9 @@ MNI LD A,(BLKZ) : OR A : JR Z,EDWV
         LD A,1 : LD (WVMD),A
 
 EDWV LD A,#FF : CALL SENDCOM
+; Claude - 2026-12-12 - begin
+        CALL WMARK
+; Claude - 2026-12-12 - end
 
         CALL ENKE
         LD A,(WVMD) : OR A : JP Z,GAFF
@@ -1334,7 +1375,9 @@ NXWV LD A,1 : LD (WVMD),A
 EXWV LD A,#FE
         JR EDWV+2
 ;-------
-BG PUSH BC : LD B,1 : CALL GSLOAD
+; Claude - 2026-12-12 - begin
+BG PUSH BC : CALL WBLK ;блок 2048 байт файла: разбор и передача в GS
+; Claude - 2026-12-12 - end
         CALL CLOCK
         POP BC
 
@@ -1354,8 +1397,426 @@ HHH DEC C : JR NZ,BG
 ;-------
 NXF LD A,1 : OR A : RET
 EXF LD A,2 : OR A : RET
+; Claude - 2026-12-12 - begin
 ;---------------------------------------
-MP3MUZ LD IX,MN2WND : CALL PRWOW
+; WAVHDR — заголовок из первого сектора (LOBU2): WRATE (24 бита), WCH, WBITS,
+; WDOFS (смещение данных). Без «RIFF» / «WAVE» и блоков остаются смещения
+; канонического заголовка: +22, +24, +34, данные с 44.
+WAVHDR LD HL,#FFFF : LD (WDLEN),HL : LD (WDLEN+2),HL ;длина «data» неизвестна
+        LD HL,(LOBU2+24) : LD (WRATE),HL
+        LD A,(LOBU2+26) : LD (WRATE+2),A
+        LD A,(LOBU2+22) : LD (WCH),A
+        LD A,(LOBU2+34) : LD (WBITS),A
+        LD HL,44 : LD (WDOFS),HL
+        LD HL,LOBU2 : LD DE,T_RIFF : CALL CMP4 : RET NZ
+        LD HL,LOBU2+8 : LD DE,T_WAVE : CALL CMP4 : RET NZ
+        LD HL,LOBU2+12
+WH1 LD DE,LOBU2+512-8 : OR A : SBC HL,DE : ADD HL,DE : RET NC
+        LD DE,T_FMT : CALL CMP4 : JR NZ,WH2
+        PUSH HL
+        LD DE,8+2 : ADD HL,DE
+        LD A,(HL) : LD (WCH),A ;каналы (+2)
+        INC HL : INC HL
+        LD E,(HL) : INC HL : LD D,(HL) : INC HL : LD (WRATE),DE
+        LD A,(HL) : LD (WRATE+2),A ;частота (+4)
+        LD DE,14-6 : ADD HL,DE
+        LD A,(HL) : LD (WBITS),A ;разрядность (+14)
+        POP HL
+        JR WH3
+WH2 LD DE,T_DATA : CALL CMP4 : JR NZ,WH3
+        PUSH HL
+        LD DE,4 : ADD HL,DE
+        LD DE,WDLEN : LD BC,4 : LDIR ;длина данных
+        POP HL
+        LD DE,8-LOBU2 : ADD HL,DE : LD (WDOFS),HL
+        RET
+WH3 PUSH HL
+        LD DE,4 : ADD HL,DE
+        LD E,(HL) : INC HL : LD D,(HL) : INC HL
+        LD A,(HL) : INC HL : OR (HL)
+        POP HL
+        RET NZ ;блок от 64 КБ — дальше не искать
+        ADD HL,DE : RET C
+        LD DE,8 : ADD HL,DE : RET C
+        BIT 0,L : JR Z,WH1
+        INC HL : JR WH1
+
+CMP4 PUSH HL : LD B,4
+CM1 LD A,(DE) : CP (HL) : JR NZ,CM2
+        INC HL : INC DE : DJNZ CM1
+CM2 POP HL : RET
+;---------------------------------------
+; WAVSET — режим по заголовку. GS: шаг WSTEP (TOGS+3, доля кадра на
+; прерывание 37500 Гц, 16 бит дроби) и флаги WFLG (TOGS+5: бит 0 — кадр на
+; каждом прерывании, бит 1 — стерео), WPRE (TOGS+6: блоков до начала
+; вывода). Хост: обработка блока (WCONV) и доля оставляемых кадров K/256
+; для частот выше 37500. Строки окна.
+; Тяжёлые форматы хост не успевает читать, обрабатывать и отдавать GS с
+; частотой 37500 (16 бит стерео 44100: 36 КБ/с вместо 37,5): 16 бит моно
+; и 8 бит стерео чаще 37500 Гц, 16 бит стерео чаще 25000 Гц — каждый второй
+; кадр (WHALF), стерео — в моно.
+WAVSET PUSH IX
+        XOR A : LD (WACC),A : LD (WFLGH),A : LD (WDEC),A : LD (WK),A : LD (WHALF),A
+        LD HL,(WRATE) : LD A,(WRATE+2) : OR H : OR L : JR NZ,WST1
+        LD HL,37500 : LD (WRATE),HL ;частоты нет — 37500
+WST1 CALL WRDEC
+        CALL WHSEL ;каждый второй кадр — дальше частота вдвое ниже
+        LD A,(WRATE+2) : OR A : JR NZ,WST2
+        LD HL,(WRATE) : LD DE,37501 : OR A : SBC HL,DE : JR C,WST3
+WST2 LD A,1 : LD (WDEC),A
+        LD HL,#0092 : LD IX,#7C00 ;K = 9600000 / R
+        LD BC,(WRATE) : LD A,(WRATE+2) : LD E,A
+        CALL DIV24
+        PUSH IX : POP HL : LD A,L : LD (WK),A
+        CALL MULRK ;шаг = R * K / 256 / 37500 * 65536 = R * K * 64 / 9375
+        LD B,6 : CALL SHL32
+        JR WST4
+WST3 LD DE,(WRATE) : LD HL,0 ;шаг = R * 65536 / 37500 = R * 16384 / 9375
+        LD B,14 : CALL SHL32
+WST4 PUSH HL : LD BC,9375 : OR A : SBC HL,BC : POP HL
+        JR C,WST5
+        LD A,1 : LD (WFLGH),A ;37500: кадр на каждом прерывании
+        LD HL,0 : LD (TOGS+3),HL
+        JR WST6
+WST5 PUSH DE : POP IX
+        LD BC,9375 : LD E,0
+        CALL DIV24
+        LD (TOGS+3),IX
+WST6 LD HL,T_8BIT
+        LD A,(WBITS) : CP 16 : JR NZ,$+5 : LD HL,T_16BIT
+        LD DE,WAV_MODE : LD BC,11 : LDIR
+        LD A,(WHALF) : OR A : JR Z,WSN
+        LD A,(WDOFS) : AND 2 : LD B,A ;данные со смещения 2 в паре кадров
+        LD A,(WCH) : CP 2 : JR Z,WSH2
+        LD HL,WAV_MONO : LD (WAV_CHAN),HL
+        LD HL,CV16MH : LD DE,CV16MH2 : JR WSH3
+WSH2 LD HL,WAV_STEREO : LD (WAV_CHAN),HL
+        LD HL,CV8SH : LD DE,CV8SH2
+        LD A,(WBITS) : CP 16 : JR NZ,WSH3
+        LD HL,CV16DH : LD DE,CV16DH2
+WSH3 LD A,B : OR A : JR Z,WSC
+        EX DE,HL : JR WSC
+WSN
+        LD A,(WCH) : CP 2 : JR NZ,WSM
+        LD HL,WAV_STEREO : LD (WAV_CHAN),HL
+        LD A,(WRATE+2) : OR A : JR NZ,WSD
+        LD HL,(WRATE) : LD DE,25001 : OR A : SBC HL,DE : JR NC,WSD
+        LD A,(WFLGH) : OR 2 : LD (WFLGH),A ;до 25000 Гц — стерео
+        LD HL,WRAW
+        LD A,(WBITS) : CP 16 : JR NZ,WSC
+        LD HL,CV16S
+        LD A,(WDOFS) : AND 3 : CP 2 : JR NZ,WSC
+        LD HL,CV16X
+        JR WSC
+WSD LD HL,CV8S ;стерео чаще 25000 Гц — в моно
+        LD A,(WBITS) : CP 16 : JR NZ,WSC
+        LD HL,CV16D
+        JR WSC
+WSM LD HL,WAV_MONO : LD (WAV_CHAN),HL
+        LD HL,CV16M
+        LD A,(WBITS) : CP 16 : JR Z,WSC
+        LD HL,WRAW
+        LD A,(WDEC) : OR A : JR Z,WSC
+        LD HL,CV8M
+WSC LD (WCONV+1),HL
+        LD A,(WK)
+        LD (KM1+1),A : LD (KS1+1),A : LD (KW1+1),A : LD (KD1+1),A
+        LD A,(WDEC) : OR A
+        LD HL,0 : LD DE,0 : LD BC,0
+        JR Z,WSJ
+        LD HL,#30+((CV8SS-DJ1-2)&#FF)*256
+        LD DE,#30+((CV16MS-DJ2-2)&#FF)*256
+        LD BC,#30+((CV16DS-DJ3-2)&#FF)*256
+WSJ LD (DJ1),HL : LD (DJ2),DE : LD (DJ3),BC
+        LD A,(WFLGH) : LD (TOGS+5),A
+        LD HL,(WRATE) ;байт в секунду на выходе: частота (37500 при прореживании)
+        LD A,(WDEC) : OR A : JR Z,$+5 : LD HL,37500
+        LD A,(WFLGH) : AND 2 : JR Z,$+3 : ADD HL,HL ;стерео — два байта
+        LD A,H : LD E,A : SRL A : SRL A ;блоков на 0,3 с: (байт/256) * 5/16
+        ADD A,E : SRL A : SRL A
+        CP 4 : JR NC,$+4 : LD A,4
+        CP 128 : JR C,$+4 : LD A,127
+        LD (TOGS+6),A
+        POP IX
+        RET
+;-------
+; WHSEL — каждый второй кадр (WHALF=1, WRATE вдвое ниже): 16 бит моно и
+; 8 бит стерео чаще 37500 Гц, 16 бит стерео чаще 25000 Гц (до 65535 Гц).
+WHSEL LD A,(WRATE+2) : OR A : RET NZ
+        LD HL,(WRATE)
+        LD A,(WCH) : CP 2 : LD A,(WBITS) : JR Z,WHS
+        CP 16 : RET NZ ;8 бит моно — все кадры
+        LD DE,37501 : JR WHC
+WHS LD DE,25001 : CP 16 : JR Z,WHC
+        LD DE,37501
+WHC PUSH HL : OR A : SBC HL,DE : POP HL : RET C
+        LD A,1 : LD (WHALF),A
+        SRL H : RR L : LD (WRATE),HL
+        RET
+;-------
+; DIV24: IX = (HL:IX) / (E:BC), если частное меньше 65536 (HL < E:BC)
+DIV24 XOR A : LD D,16
+DV1 ADD IX,IX : ADC HL,HL : ADC A,A
+        OR A : SBC HL,BC : SBC A,E
+        JR NC,DV2
+        ADD HL,BC : ADC A,E
+        JR DV3
+DV2 INC IX
+DV3 DEC D : JR NZ,DV1
+        RET
+; SHL32: HL:DE сдвиг влево на B
+SHL32 SLA E : RL D : RL L : RL H : DJNZ SHL32
+        RET
+; MULRK: HL:DE = WRATE * WK
+MULRK LD HL,0 : LD DE,0
+        LD A,(WK) : OR A : RET Z
+        LD B,A
+MR1 PUSH BC
+        LD BC,(WRATE) : EX DE,HL : ADD HL,BC : EX DE,HL
+        LD A,(WRATE+2) : ADC A,L : LD L,A : LD A,0 : ADC A,H : LD H,A
+        POP BC
+        DJNZ MR1
+        RET
+;-------
+; WRDEC — WRATE десятичным числом в WFTXT, WAV_FREQ на начало строки
+WRDEC LD HL,WFTXT : LD (WDPTR),HL
+        LD HL,PW10 : LD (WPPTR),HL
+        LD A,5 : LD (WDCNT),A
+        LD HL,(WRATE) : LD A,(WRATE+2) : LD E,A
+WD1 PUSH HL
+        LD HL,(WPPTR) : LD C,(HL) : INC HL : LD B,(HL) : INC HL : LD D,(HL) : INC HL
+        LD (WPPTR),HL
+        POP HL
+        LD A,"0"-1 : LD (WDIG),A
+WD2 LD A,(WDIG) : INC A : LD (WDIG),A
+        OR A : SBC HL,BC : LD A,E : SBC A,D : LD E,A : JR NC,WD2
+        ADD HL,BC : LD A,E : ADC A,D : LD E,A
+        PUSH HL
+        LD HL,(WDPTR) : LD A,(WDIG) : LD (HL),A : INC HL : LD (WDPTR),HL
+        POP HL
+        LD A,(WDCNT) : DEC A : LD (WDCNT),A : JR NZ,WD1
+        LD A,L : ADD A,"0"
+        LD HL,(WDPTR) : LD (HL),A : INC HL
+        LD (HL)," " : INC HL : LD (HL),"H" : INC HL : LD (HL),"z" : INC HL : LD (HL),0
+        LD HL,WFTXT : LD B,5
+WD3 LD A,(HL) : CP "0" : JR NZ,WD4
+        LD (HL)," " : INC HL : DJNZ WD3
+WD4 LD HL,WFTXT
+        LD A,(HL) : CP " " : JR NZ,$+3 : INC HL
+        LD (WAV_FREQ),HL
+        RET
+PW10 DB #A0,#86,#01 ;100000
+        DB #10,#27,0 ;10000
+        DB #E8,#03,0 ;1000
+        DB 100,0,0
+        DB 10,0,0
+;---------------------------------------
+; WBLK — блок 2048 байт файла в LOBU2, обработка на месте (WCONV, конец —
+; DE) и передача в GS: группами по 8 байт и остаток.
+; WMARK — после команды конца потока: GS оставил метку #5A — он ждёт
+; следующий WAV (WRES=1). У NeoGS и после MP3 метки нет.
+WMARK LD A,(EXTnow+1) : CP 1 : RET NZ
+        IN A,(#BB) : RLCA : RET NC
+        IN A,(#B3) : CP #5A : RET NZ
+        LD A,1 : LD (WRES),A
+        RET
+;-------
+; WHAND — условный байт #A7 ждущему GS; ответ #A5 (Z) — он принимает код.
+; GS отвечает за десяток микросекунд; пауза — 52 тысячи тактов хоста.
+; Ответа нет (GS уже в ПЗУ) — NZ, бит данных снят чтением.
+WHAND LD A,#A7 : OUT (#B3),A
+        LD BC,2000
+WHD1 DEC BC : LD A,B : OR C : JR NZ,WHD1
+        IN A,(#BB) : RLCA : JR NC,WHD2
+        IN A,(#B3) : CP #A5 : RET
+WHD2 OR 1
+        RET
+;-------
+WBLK CALL PBPR
+        LD HL,LOBU2 : LD B,4 : CALL LOAD512
+        CALL WTAIL : RET Z ;звук кончился — блок не передавать
+        LD (WCUT),HL
+        LD HL,LOBU2 : LD DE,LOBU2
+        LD A,(WACC) : LD C,A
+WCONV CALL WRAW
+        LD A,C : LD (WACC),A
+        EX DE,HL : LD DE,LOBU2 : OR A : SBC HL,DE
+        LD DE,(WCUT) : LD A,D : CP high 2048 : CALL NZ,WSCL ;последний блок — его доля
+        LD A,L : AND 7 : LD (WSR+1),A
+        SRL H : RR L : SRL H : RR L : SRL H : RR L
+        LD A,H : OR L : LD E,L
+        LD HL,LOBU2 : LD BC,#00B3
+        JR Z,WSR
+WS8 IN A,(#BB) : RLCA : JR C,$-3 : OUTI
+        IN A,(#BB) : RLCA : JR C,$-3 : OUTI
+        IN A,(#BB) : RLCA : JR C,$-3 : OUTI
+        IN A,(#BB) : RLCA : JR C,$-3 : OUTI
+        IN A,(#BB) : RLCA : JR C,$-3 : OUTI
+        IN A,(#BB) : RLCA : JR C,$-3 : OUTI
+        IN A,(#BB) : RLCA : JR C,$-3 : OUTI
+        IN A,(#BB) : RLCA : JR C,$-3 : OUTI
+        DEC E : JP NZ,WS8
+WSR LD A,0 : OR A : RET Z
+        LD E,A
+WS1 IN A,(#BB) : RLCA : JR C,WS1 : OUTI
+        DEC E : JR NZ,WS1
+        RET
+;-------
+; Хвост потока. Хост читает файл блоками по 2048 байт с 512-го байта (первый
+; сектор — заголовок), и прежде последний блок уходил в GS целиком: за концом
+; данных — что угодно (нули у 8 бит — минимум, щелчок; блок LIST за «data»).
+; WSPAN — сколько звука в потоке: конец данных — min(WDOFS + длина «data»,
+; длина файла); WRB — целых блоков, WRT — байтов в последнем.
+WSPAN LD HL,(WDLEN) : LD DE,(WDLEN+2)
+        LD A,H : OR L : OR D : OR E : JR NZ,WSP1
+        DEC HL : LD D,H : LD E,L ;длина 0 — неизвестна
+WSP1 LD BC,(WDOFS) : ADD HL,BC : JR NC,WSP2
+        INC DE : LD A,D : OR E : JR NZ,WSP2
+        DEC DE : LD HL,#FFFF ;за 4 ГБ — до конца файла
+WSP2 LD BC,(DADE) : EX DE,HL : OR A : SBC HL,BC : ADD HL,BC : EX DE,HL
+        JR C,WSP3 : JR NZ,WSP4 ;старшие слова: меньше / больше длины файла
+        LD BC,(DAHL) : OR A : SBC HL,BC : ADD HL,BC : JR C,WSP3
+WSP4 LD HL,(DAHL) : LD DE,(DADE) ;дальше конца файла — до конца файла
+WSP3 LD BC,512 : OR A : SBC HL,BC : JR NC,WSP5
+        LD A,D : OR E : JR Z,WSP6
+        DEC DE
+WSP5 LD A,H : AND 7 : LD B,A : LD C,L : LD (WRT),BC
+        LD L,H : LD H,E : LD A,D
+        SRL A : RR H : RR L : SRL A : RR H : RR L : SRL A : RR H : RR L
+        LD (WRB),HL
+        RET
+WSP6 LD HL,0 : LD (WRB),HL : LD (WRT),HL ;данные в заголовочном секторе
+        RET
+; WTAIL — сколько звука в блоке: HL = 2048, последний — 1..2047 (хвост блока
+; заполнен тишиной), Z — звука больше нет.
+WTAIL LD HL,(WRB) : LD A,H : OR L : JR Z,WTL1
+        DEC HL : LD (WRB),HL
+        LD HL,2048 : RET ;NZ
+WTL1 LD HL,(WRT) : LD A,H : OR L : RET Z
+        LD DE,0 : LD (WRT),DE
+        PUSH HL
+        LD DE,LOBU2 : ADD HL,DE
+        LD A,(WBITS) : CP 16 : LD A,#80 : JR NZ,WTL2 ;8 бит: тишина #80,
+        XOR A ;16 бит: 0
+WTL2 LD (HL),A : INC HL : LD C,A
+        LD A,H : CP high (LOBU2+2048) : LD A,C : JR C,WTL2
+        POP HL
+        OR H : OR 1 ;NZ
+        RET
+; WSCL — выход последнего блока по доле звука: HL = (HL * DE + 2047) / 2048,
+; DE < 2048; стерео — целыми парами L, R.
+WSCL LD B,H : LD C,L
+        LD HL,0 : LD A,16
+WSL1 ADD HL,HL : RL E : RL D : JR NC,WSL2
+        ADD HL,BC : JR NC,WSL2
+        INC DE
+WSL2 DEC A : JR NZ,WSL1
+        LD BC,2047 : ADD HL,BC : JR NC,$+3 : INC DE
+        LD L,H : LD H,E
+        SRL H : RR L : SRL H : RR L : SRL H : RR L
+        LD A,(WFLGH) : AND 2 : RET Z
+        INC HL : RES 0,L
+        RET
+;-------
+; Обработка блока: HL — исходные данные, DE — куда (на месте, DE <= HL),
+; C — счётчик прореживания (перенос — кадр оставить). На выходе 8 бит без
+; знака, моно — байт на кадр, стерео — L, R.
+WRAW LD DE,LOBU2+2048 : RET
+
+CV8M LD A,C ;8 бит моно чаще 37500 Гц
+KM1 ADD A,0
+        LD C,A
+        JR NC,CV8MS
+        LD A,(HL) : LD (DE),A : INC DE
+CV8MS INC HL
+        LD A,H : CP high (LOBU2+2048) : JR C,CV8M
+        RET
+
+CV8S LD A,C ;8 бит стерео в моно: (L + R) / 2
+KS1 ADD A,0
+        LD C,A
+DJ1 JR NC,CV8SS
+        LD A,(HL) : INC HL : ADD A,(HL) : RRA : LD (DE),A : INC DE
+        INC HL : JR CV8SE
+CV8SS INC HL : INC HL
+CV8SE LD A,H : CP high (LOBU2+2048) : JR C,CV8S
+        RET
+
+CV16M LD A,C ;16 бит моно: старший байт
+KW1 ADD A,0
+        LD C,A
+DJ2 JR NC,CV16MS
+        INC HL : LD A,(HL) : XOR #80 : LD (DE),A : INC DE
+        INC HL : JR CV16ME
+CV16MS INC HL : INC HL
+CV16ME LD A,H : CP high (LOBU2+2048) : JR C,CV16M
+        RET
+
+CV16S INC HL : LD A,(HL) : XOR #80 : LD (DE),A : INC DE ;16 бит стерео
+        INC HL : INC HL : LD A,(HL) : XOR #80 : LD (DE),A : INC DE
+        INC HL
+        LD A,H : CP high (LOBU2+2048) : JR C,CV16S
+        RET
+
+CV16X INC HL : LD A,(HL) : XOR #80 : LD B,A ;то же, данные со смещения 2 из 4:
+        INC HL : INC HL : LD A,(HL) : XOR #80 : LD (DE),A : INC DE ;в четвёрке
+        LD A,B : LD (DE),A : INC DE ;байтов файла сначала R, потом L
+        INC HL
+        LD A,H : CP high (LOBU2+2048) : JR C,CV16X
+        RET
+
+; Каждый второй кадр: пары кадров (8 байт у 16 бит стерео, 4 — у 16 бит
+; моно и 8 бит стерео) от начала блока; ...2 — данные со смещения 2 в паре.
+; Внутри пары страница не меняется, переход к следующей — переносом ADD.
+CV16DH2 INC L : INC L
+CV16DH INC L : LD A,(HL) : XOR #80 : LD B,A ;16 бит стерео в моно: (L + R) / 2
+        INC L : INC L : LD A,(HL) : XOR #80
+        ADD A,B : RRA : LD (DE),A : INC DE
+        LD A,L : ADD A,5 : LD L,A : JR NC,CV16DH
+        INC H : LD A,H : CP high (LOBU2+2048) : JR C,CV16DH
+        RET
+CV16MH2 INC L : INC L
+CV16MH INC L : LD A,(HL) : XOR #80 : LD (DE),A : INC DE ;16 бит моно
+        LD A,L : ADD A,3 : LD L,A : JR NC,CV16MH
+        INC H : LD A,H : CP high (LOBU2+2048) : JR C,CV16MH
+        RET
+CV8SH2 INC L : INC L
+CV8SH LD A,(HL) : INC L : ADD A,(HL) : RRA : LD (DE),A : INC DE ;8 бит стерео в моно
+        LD A,L : ADD A,3 : LD L,A : JR NC,CV8SH
+        INC H : LD A,H : CP high (LOBU2+2048) : JR C,CV8SH
+        RET
+
+CV16D LD A,C ;16 бит стерео в моно
+KD1 ADD A,0
+        LD C,A
+DJ3 JR NC,CV16DS
+        INC HL : LD A,(HL) : XOR #80 : LD B,A
+        INC HL : INC HL : LD A,(HL) : XOR #80
+        ADD A,B : RRA : LD (DE),A : INC DE
+        INC HL : JR CV16DE
+CV16DS INC HL : INC HL : INC HL : INC HL
+CV16DE LD A,H : CP high (LOBU2+2048) : JR C,CV16D
+        RET
+; Claude - 2026-12-12 - end
+;---------------------------------------
+; Claude - 2026-12-12 - begin
+; MP3 декодирует микросхема NeoGS. На обычном GS её нет: GS-часть плеера не
+; забирает поток, а хост ждёт её в цикле передачи без опроса клавиш — WC
+; зависал. Перед запуском проверяется, NeoGS ли это (NGSDET); нет — окно с
+; сообщением и выход по клавише. Поток MP3 идёт тем же циклом, что WAV:
+; обработка блока (WCONV) для него — «как есть».
+MP3MUZ CALL NGSDET : JR NZ,MP3GO
+        LD IX,ERWND : CALL PRWOW
+        LD HL,TXTNG : LD DE,#0104 : LD BC,26 : CALL PRSRW
+        CALL USPO
+        CALL NUSP
+        CALL RRESB
+        XOR A : LD (ESTAT),A
+        JP GAF2
+MP3GO LD HL,WRAW : LD (WCONV+1),HL
+        LD HL,#FFFF : LD (WRB),HL ;MP3 — блоки целиком, сколько их есть (WTAIL)
+        LD IX,MN2WND : CALL PRWOW
+; Claude - 2026-12-12 - end
 
         CALL PBSHW
         LD HL,MODE3 : LD DE,EDITOR0 : CALL FILE_INFO
@@ -1380,6 +1841,62 @@ DAK LD (HL),1
 
         LD HL,MP3TOGS : LD BC,#0400
         JP WAV2
+; Claude - 2026-12-12 - begin
+;---------------------------------------
+; NGSDET — NeoGS ли это: NZ — да, Z — нет (обычный GS). В GS загружается и
+; запускается проба NGSP (256 байт по адресу #4000, команды #14 и #13, как
+; для плееров WAV и MP3). Ответ — байт данных: #A5 — NeoGS. Нет ответа за
+; секунду — не NeoGS. Итог запоминается в NGSF.
+NGSDET LD A,(NGSF) : CP #FF : JR NZ,ND9
+        XOR A
+        OUT (#B3),A
+        OUT (#BB),A
+        IN A,(#BB)
+        LD A,#F3 : CALL SENDCOM
+        LD A,#00 : OUT (#B3),A
+        LD A,#14 : CALL SENDCOM : CALL GSWD
+        LD A,#01 : CALL SENDDAT
+        LD A,#00 : CALL SENDDAT
+        LD A,#40 : CALL SENDDAT
+        LD HL,NGSP : LD B,0
+ND1 LD A,(HL) : CALL SENDDAT : INC HL : DJNZ ND1
+        XOR A : OUT (#B3),A
+        LD A,#13 : CALL SENDCOM : CALL GSWD
+        LD A,#40 : CALL SENDDAT
+        LD BC,0 : LD E,4
+ND2 IN A,(#BB) : RLCA : JR C,ND3
+        DEC BC : LD A,B : OR C : JR NZ,ND2
+        DEC E : JR NZ,ND2
+        XOR A : JR ND8 ;ответа нет
+ND3 IN A,(#B3)
+        SUB #A5 : LD A,1 : JR Z,ND8
+        XOR A
+ND8 LD (NGSF),A
+ND9 OR A
+        RET
+;-------
+; Проба на стороне GS (исполняется с #4000, переходы относительные). Биты
+; частоты процессора в GSCFG0 (порт #0F) есть только у NeoGS: записать два
+; разных значения и прочитать их обратно. У обычного GS порта нет — чтение
+; даёт одно и то же, обе сверки не сойдутся. Ответ ждёт, пока хост его
+; прочтёт, затем GS уходит в ПЗУ.
+NGSP DI
+        IN A,(GSCFG0) : LD E,A
+        AND #CF : OR C_12MHZ : OUT (GSCFG0),A
+        IN A,(GSCFG0) : AND #30 : CP C_12MHZ : JR NZ,NGSP0
+        LD A,E : AND #CF : OR C_20MHZ : OUT (GSCFG0),A
+        IN A,(GSCFG0) : AND #30 : CP C_20MHZ : JR NZ,NGSP0
+        LD D,#A5 : JR NGSP1
+NGSP0 LD D,#5A
+NGSP1 LD A,E : OUT (GSCFG0),A
+        LD A,D : OUT (#03),A
+        LD BC,0
+NGSP2 IN A,(#04) : RLCA : JR NC,NGSP3
+        DEC BC : LD A,B : OR C : JR NZ,NGSP2
+NGSP3 JP #0000
+NGSF DB #FF ;#FF — не проверялось, 0 — обычный GS, 1 — NeoGS
+TXTNG DB "CAN'T PLAY MP3 WITHOUT NGS"
+; Claude - 2026-12-12 - end
 
 ;---------------------------------------
 PBSHW LD HL,(DAHL)
@@ -1785,7 +2302,9 @@ MODE5 DB "DMM Player",0
 
 WAV_MODE DB "8-bit WAV  "
         DB #FE
-WAV_FREQ DW WAV_44100
+; Claude - 2026-12-12 - begin
+WAV_FREQ DW WFTXT ;частота из заголовка (WRDEC), было WAV_44100
+; Claude - 2026-12-12 - end
         DB "  "
         DB #FE
 WAV_CHAN DW WAV_MONO
@@ -1794,11 +2313,33 @@ WAV_CHAN DW WAV_MONO
 WAV_STEREO DB "Stereo",0
 WAV_MONO DB "Mono",0
 
-WAV_8000 DB " 8000 Hz",0
-WAV_11025 DB "11025 Hz",0
-WAV_16000 DB "16000 Hz",0
-WAV_22050 DB "22050 Hz",0
-WAV_44100 DB "44100 Hz",0
+; Claude - 2026-12-12 - begin
+WFTXT DS 10 ;частота строкой (WRDEC)
+T_8BIT DB "8-bit WAV  "
+T_16BIT DB "16-bit WAV "
+T_RIFF DB "RIFF"
+T_WAVE DB "WAVE"
+T_FMT DB "fmt "
+T_DATA DB "data"
+WRATE DS 3 ;частота
+WCH NOP ;каналов
+WBITS NOP ;бит на отсчёт
+WDOFS DW 44 ;смещение данных в файле
+WDLEN DS 4 ;длина блока «data»
+WRB DW 0 ;целых блоков звука осталось
+WRT DW 0 ;байтов звука в последнем блоке
+WCUT DW 0 ;байтов звука в текущем блоке
+WDEC NOP ;1 — прореживать (частота выше 37500)
+WK NOP ;доля оставляемых кадров, из 256
+WACC NOP ;счётчик прореживания между блоками
+WFLGH NOP ;флаги для GS (TOGS+5)
+WDPTR DW 0
+WPPTR DW 0
+WDCNT NOP
+WDIG NOP
+WHALF NOP ;1 — каждый второй кадр (тяжёлые форматы)
+WRES NOP ;1 — GS после прошлого WAV ждёт следующий (метка #5A)
+; Claude - 2026-12-12 - end
 
 EDITOR0 DB "UNKNOWN",0
 EDITOR1 DB "Digital Music Maker",0
@@ -1834,6 +2375,10 @@ CLOK DS 3
 TIME DB "00:00.00"
 ;-------
 ESTAT NOP
+; Claude - 2026-12-12 - begin
+PLNUM DW 0 ;номер файла в панели (HL' на входе)
+PLCNT DW 0 ;число объектов панели (DE' на входе)
+; Claude - 2026-12-12 - end
 MODSTATE NOP
 FILENAME DW 0
 ;---------------------------------------
@@ -1924,10 +2469,26 @@ END
 
 
 TOGS ENT : ORG PLUGSTAR+END-PLUGIN : DISP #4000
+; Claude - 2026-12-12 - begin
+; Проигрыватель WAV на стороне GS. Хост присылает кадры (байт моно или L, R
+; стерео; 8 бит без знака), GS выводит их по своему прерыванию 37500 раз в
+; секунду: к дробному счётчику BC' прибавляется шаг WSTEP (доля кадра,
+; 16 бит дроби), перенос — следующий кадр. Бит 0 WFLG — кадр на каждом
+; прерывании (37500 Гц), бит 1 — стерео.
+; Кольцо — одна страница 32 КБ (#8000..#FFFF): основной цикл принимает поток
+; с порта #02 по HL, прерывание читает по HL'; страницу никто не переключает,
+; поэтому прерывание короткое и классическому GS (12 МГц, 320 тактов между
+; прерываниями) хватает времени на приём. Приём не входит в блок 256 байт,
+; где сейчас вывод (RDH). Вывод начинается, когда принято WPRE блоков (хост
+; задаёт около 0,3 с звука), кольцо заполнено или поток кончился.
+; Конец потока (команда #FF) — дослушать принятое, #FE — сразу;
+; затем ожидание следующего WAV (RESID).
+WRPG EQU 2 ;страница кольца
+
 STRWAV DI : JR GON
-PEI DB 2
-        DB 1
-STO DB #00,#00
+WSTEP DW 0 ;+3 шаг
+WFLG DB 0 ;+5 флаги
+WPRE DB 0 ;+6 блоков по 256 байт до начала вывода (1..127)
 GON LD HL,I_n_T : LD (#5EFF),HL
         LD A,#5E : LD I,A
         IM 2
@@ -1942,100 +2503,145 @@ GON LD HL,I_n_T : LD (#5EFF),HL
         OUT (#07),A
         OUT (#08),A ;     6,7,8,9=A,B,C,D
 
-        LD HL,PEI
-        LD A,(HL) : LD (PE1+1),A : INC HL
-        LD A,(HL) : LD (PE2+1),A
-        LD HL,(STO) : LD (STEREO),HL
-
-        EXX : LD BC,#0100 : LD HL,#8000 : LD D,#61
-        EXX
+        LD HL,(WSTEP) : LD A,L : LD (STPL+1),A : LD A,H : LD (STPH+1),A
+        LD A,(WPRE) : LD (WPRC+1),A
+        LD A,(WFLG) : RRCA : JR NC,GON1
+        LD HL,#18+(ADV-ADVS-2)*256 : LD (ADVS),HL ;шаг 1: JR ADV мимо счётчика
+GON1 RRCA : JR NC,GON2
+        LD HL,#2C7E : LD (WSTR),HL ;стерео: LD A,(HL) : INC L
+GON2 EXX : LD BC,0 : LD DE,#6100 : LD HL,#8000 : EXX
+        LD A,WRPG : OUT (#00),A
+        XOR A : LD (WPLAY),A
+        LD A,#80 : LD (RDH),A
+GON3 IN A,(#01) : OR A : JR NZ,GON3 ;хост обнуляет команду перед потоком
+        LD HL,#8000 : LD BC,#0002 ;B — 256 байт, C — порт данных
 ;---------------------------------------
-LOADE LD A,1 : LD (PAGR+1),A
-LDE LD HL,PAGR+1 : INC (HL)
-        LD A,(HL) : LD DE,(MXP)
-        CP E : JR NC,TYU
-
-        OUT (#00),A
-        LD HL,#8000
-        CALL PGLD
-        JR LDE
-
-TYU OUT (#00),A
-        LD A,2 : LD (PAG+1),A
-
-        EI
-        LD HL,#8000
-        LD BC,#02
-WAITGS IN A,(#01) : OR A : JR NZ,EXIT
-        IN A,(#04)
-        RLCA : JR NC,WAITGS
-        INI
-        LD A,H : OR L : JR NZ,WAITGS
-        LD H,#80 ;L=0
-
-        LD A,(PAGR+1) : LD DE,(MXPG)
-        INC A : CP E : JR C,$+4 : LD A,2
-        LD (PAGR+1),A : LD E,A
-KL LD A,(PAG+1) : CP E : JR Z,KL
-        JP WAITGS
-EXIT INC A : JR NZ,FUCK
+; Три опроса данных подряд: байт хоста приходит через 20..45 тактов GS после
+; предыдущего, и опрос с проверкой команды в каждом круге его пропускал бы.
+RX IN A,(#04) : RLCA : JR C,RXD
+        IN A,(#04) : RLCA : JR C,RXD
+        IN A,(#04) : RLCA : JR C,RXD
+        IN A,(#01) : OR A : JR Z,RX
+        JR EXIT
+RXD INI : JR NZ,RX
+        LD A,H : OR A : JR NZ,RXP ;блок 256 байт принят
+        LD H,#80 ;кольцо замкнулось
+        LD A,(WPLAY) : OR A : JR NZ,RXB
+        JR RXGO ;заполнено — выводить
+RXP LD A,(WPLAY) : OR A : JR NZ,RXB
+        LD A,H : SUB #80
+WPRC CP 0 : JR NZ,RXB ;принято WPRE блоков — выводить
+RXGO LD A,1 : LD (WPLAY),A : EI
+RXB LD A,(RDH) : CP H : JR Z,RXB ;в блок, где вывод, не входить
+        JR RX
+;-------
+EXIT INC A : JR NZ,ABRT
         IN A,(C)
-NFIR LD A,(PAGR+1) : LD E,A
-EXT LD A,(PAG+1) : CP E : JR Z,NXS
-        LD A,H : CP #80 : JR C,EXT
-        LD (HL),0 : INC HL
-        JR EXT
-NXS LD A,(PAG+1) : CP E : JP NZ,#0000
-        JR NXS
-;-------
-FUCK IN A,(C)
-        JP #0000
+        LD D,L ;D не ноль — последний блок неполон
+        LD A,L : OR A : JR Z,EX1
+EXS LD (HL),#80 : INC L : JR NZ,EXS ;тишина до конца блока
+        INC H : JR NZ,EX1
+        LD H,#80
+EX1 LD A,(WPLAY) : OR A : JR NZ,EX2 ;H — блок за последними данными
+        INC A : LD (WPLAY),A : EI ;короткий файл: кольцо не заполнилось
+EX2 LD A,D : OR A : JR Z,EX4
+EX3 LD A,(RDH) : CP H : JR Z,EX3 ;кольцо полно: вывод ещё в блоке H
+EX4 LD A,(RDH) : CP H : JR NZ,EX4 ;вывод дошёл до блока H — всё сыграно
+        JR RESID
+ABRT IN A,(C)
 ;---------------------------------------
-I_n_T EXX : EX AF,AF'
-        DJNZ NOSND
-        LD A,C : OR A : JR NZ,K1
-PE2 LD B,4 : INC C
-        JR PAG
-K1 CP 1 : JR NZ,K2
-        INC C
-        JR $+4
-K2 LD C,0
-PE1 LD B,3
-PAG LD A,2 : OUT (#00),A
-
-        LD A,(HL)
-        LD (DE),A : INC D
-STEREO NOP : NOP
-        LD (DE),A
-        LD A,(DE) : DEC D
-        LD A,(DE)
-        INC L : JR Z,POZ
-PAGR LD A,2 : OUT (#00),A
-NOSND EXX : EX AF,AF'
+; После потока GS не уходит в ПЗУ сразу: холодный старт ПЗУ (#0000) проверяет
+; всю память — на 1 МБ это 2,5 с тишины перед следующим файлом. Обычный GS
+; ждёт следующий WAV сам: загрузчик LDR (копия в LDRA) отвечает хосту на
+; условный байт и принимает код командами #14 и #13 так же, как ПЗУ. Чужая
+; команда, чужой байт или 1,4 с без хоста — холодный старт, как прежде.
+; У NeoGS холодный старт быстрый, и её SD тоже ходит через ПЗУ — ей сразу
+; в ПЗУ. NeoGS узнаётся по битам частоты в GSCFG0 (как проба NGSP хоста).
+RESID DI
+        IN A,(GSCFG0) : LD E,A
+        AND #CF : OR C_12MHZ : OUT (GSCFG0),A
+        IN A,(GSCFG0) : AND #30 : CP C_12MHZ : JR NZ,RES1
+        LD A,E : AND #CF : OR C_20MHZ : OUT (GSCFG0),A
+        IN A,(GSCFG0) : AND #30 : CP C_20MHZ : JR NZ,RES1
+        LD A,E : OUT (GSCFG0),A
+        JP #0000
+RES1 LD A,E : OUT (GSCFG0),A
+        LD HL,LDR : LD DE,LDRA : LD BC,LDRE-LDR : LDIR
+        LD A,#5A : OUT (#03),A ;хосту: GS ждёт следующий WAV
+        OUT (#05),A ;команда #FF / #FE принята
+        JP LDRA
+;-------
+; Загрузчик: только относительные переходы — исполняется с LDRA. Место — в
+; кольце (оно уже сыграно), а не в #6000..#7FFF: чтение там защёлкивается в
+; ЦАП, и выборка команд загрузчика давала бы щелчки и сдвиг нуля.
+LDRA EQU #8000
+LDR LD E,4 : LD BC,0 ;4 × 65536 кругов по 63 такта — 1,4 с
+; Бит данных у GS один на оба направления: пока хост не прочёл метку, он
+; выставлен меткой, а не байтом хоста.
+LW0 IN A,(#04) : RRCA : JR C,LCOLD
+        RLCA : RLCA : JR NC,LW1 ;метку прочли
+        DEC BC : LD A,B : OR C : JR NZ,LW0
+        DEC E : JR NZ,LW0
+        JR LCOLD
+LW1 IN A,(#04) : RRCA : JR C,LCOLD ;команда, а не условный байт
+        RLCA : RLCA : JR C,LMAG
+        DEC BC : LD A,B : OR C : JR NZ,LW1
+        DEC E : JR NZ,LW1
+LCOLD JP #0000
+LMAG IN A,(#02) : CP #A7 : JR NZ,LCOLD
+        LD A,#A5 : OUT (#03),A ;ответ: жду #14
+        LD E,6 : LD BC,0
+LW2 IN A,(#04) : RRCA : JR C,LCMD
+        DEC BC : LD A,B : OR C : JR NZ,LW2
+        DEC E : JR NZ,LW2
+        JR LCOLD
+LCMD IN A,(#01) : CP #14 : JR NZ,LCOLD
+        IN A,(#02) : OUT (#05),A : LD C,A ;длина (младший байт пришёл до команды)
+LDL1 IN A,(#04) : RLCA : JR NC,LDL1
+        IN A,(#02) : LD B,A
+LDL2 IN A,(#04) : RLCA : JR NC,LDL2
+        IN A,(#02) : LD E,A ;адрес
+LDL3 IN A,(#04) : RLCA : JR NC,LDL3
+        IN A,(#02) : LD D,A
+LDL4 IN A,(#04) : RLCA : JR NC,LDL4
+        IN A,(#02) : LD (DE),A : INC DE
+        DEC BC : LD A,B : OR C : JR NZ,LDL4
+LDL5 IN A,(#04) : RRCA : JR NC,LDL5
+        IN A,(#01) : CP #13 : JR NZ,LCOLD
+        IN A,(#02) : OUT (#05),A : LD L,A ;адрес перехода
+LDL6 IN A,(#04) : RLCA : JR NC,LDL6
+        IN A,(#02) : LD H,A
+        JP (HL)
+LDRE
+;---------------------------------------
+I_n_T EX AF,AF'
+        EXX
+ADVS LD A,C
+STPL ADD A,0
+        LD C,A
+        LD A,B
+STPH ADC A,0
+        LD B,A
+        JR NC,NOADV
+ADV LD A,(HL) : INC L
+        LD (DE),A : LD A,(DE) ;#61xx — канал B (левый)
+WSTR NOP : NOP
+        LD (#6200),A : LD A,(#6200) ;канал C (правый)
+        JR Z,POZ
+NOADV EXX
+        EX AF,AF'
         EI
         RET
 ;-------
-POZ INC H : JR NZ,PAGR
-
-        LD A,(MXPG) : LD E,A : LD A,(PAG+1)
-        INC A : CP E : JR C,$+4 : LD A,2
-        LD (PAG+1),A
-
-        LD H,#80
-        JR PAGR
+POZ INC H : JR NZ,$+4 : LD H,#80
+        LD A,H : LD (RDH),A
+        JR NOADV
 ;---------------------------------------
-PGLD IN A,(#04) : RLCA : JR NC,PGLD
-        IN A,(#02)
-        LD (HL),A
-        INC HL : LD A,H : OR L : JR NZ,PGLD
-        RET
-;---------------------------------------
-INDEX DW 0
-SND DB 0
-
-MXPG DB 8
-MXP DB 4
-;-------
+WPLAY DB 0 ;1 — вывод идёт
+RDH DB #80 ;блок кольца (старший байт), где сейчас вывод
+        ASSERT $-STRWAV <= #0200 ;хост грузит в GS #0200 байт
+        ASSERT LDRE-LDR <= #0100
+; Claude - 2026-12-12 - end
 END_WAV
 ;---------------------------------------
 
