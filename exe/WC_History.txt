@@ -1,5 +1,11 @@
 ﻿WildCommander History.
 
+v1.11i 2026-12-13 (WildCommander Improved):
+.обязательно обновить WC/GSPLAYER.WMF; boot.$C, WC/FILEX.WMF, WC/PLM.WMF, wc.ini, Help.txt и остальные файлы — как в v1.11i 2026-12-12
+.GSPLAYER: WAV, которые плеер не играет, больше не звучат шумом — окно с причиной и выход по клавише: «24-BIT WAV NOT SUPPORTED» (любая разрядность, кроме 8 и 16), «32-BIT FLOAT WAV NOT SUPPORTED», «MULTICHANNEL WAV NOT SUPPORTED», «WAV FORMAT NOT SUPPORTED» (ADPCM и прочие); играются PCM 8 и 16 бит, моно и стерео, в том числе WAVE_FORMAT_EXTENSIBLE; прежде такой файл шёл как 8-битный, и окно писало «8-bit WAV»
+.GSPLAYER: блоки заголовка WAV ищутся до 60 КБ от начала файла (прежде — в первых 512 байтах): у файлов с заполнителем перед звуком (блок FLLR у Logic и Pro Tools) звук играет со своего начала и ровно по длине данных, без шума ID3 и других блоков после него
+.GSPLAYER: окна сообщений (неподдерживаемый WAV, MP3 без NeoGS, игра с SD NeoGS) — текст во второй строке и по центру, окно по центру экрана в 80x25, 80x30 и 90x36; «CAN'T PLAY FROM SD (NGS)» вместо «CAN'T PLAY FROM SD(NGS)!!!»
+
 v1.11i 2026-12-12 (WildCommander Improved):
 .обязательно обновить WC/GSPLAYER.WMF; boot.$C, WC/FILEX.WMF, WC/PLM.WMF, wc.ini, Help.txt и остальные файлы — как в v1.11i 2026-12-11
 .обновлен плагин: GSPLAYER — Sound Player 0.998 из исходника KOSHI (было GS Player 0.993): размер модуля в окне (Size), значок WAIT при загрузке файла, события MIDI из трёх байтов — по байту статуса, ровный низ окна MOD, мягкий сброс GS при старте и пауза после аппаратного сброса NGS (правки KOSHI 0.997 и 0.998, восстановил Андрей Карпов)

@@ -1,0 +1,516 @@
+{
+  "date": "2026-12-13",
+  "passed": true,
+  "runtime": {
+    "Help.txt": {
+      "bytes": 1969,
+      "sha256": "fe30041da98e962ab35a0a5c344ce4b911659ed36ac8bf70d54b1e9ec3577f9d"
+    },
+    "WC/BMPV.WMF": {
+      "bytes": 5935,
+      "sha256": "82a707d1fa2ab573f497d9158251f50005b4b7b4129c6b46107cbefe69d13bb4"
+    },
+    "WC/CHKDSK.WMF": {
+      "bytes": 11599,
+      "sha256": "f44b80016dd8e8dea87936ec21b206a066efdbcb5b7d7c0ebb5ce3b9dff562f3"
+    },
+    "WC/CLOCK.WMF": {
+      "bytes": 75009,
+      "sha256": "8957c4d0cb2d5437fdb90c8a2adec10663e52118e54c0d74e584546dd5626998"
+    },
+    "WC/COMPILER.WMF": {
+      "bytes": 18412,
+      "sha256": "29d2c7f9db3f546909206aeca3c0bab970c9a57f880307f411a4e20a53470693"
+    },
+    "WC/FDI2FDD.WMF": {
+      "bytes": 7168,
+      "sha256": "25f20eb5dc9e343fa109d130a1fa6640d4ccdaf4c8c434b65a90ed525bb1e747"
+    },
+    "WC/FILEX.WMF": {
+      "bytes": 15908,
+      "sha256": "5de91a15466ee13498539af883beffa81acc85924f9807763482bbec4425ece3"
+    },
+    "WC/FILE_CR.WMF": {
+      "bytes": 17681,
+      "sha256": "ddd2603d2b2791866aea69b693ebcd6727b55ac9c7a48f63e8b55a06a9b2167b"
+    },
+    "WC/FIND.WMF": {
+      "bytes": 6656,
+      "sha256": "adb13d498386f292671e7dbfa8b9c9ad4f7df4291ef95980d496066e79de28c8"
+    },
+    "WC/FORMAT.WMF": {
+      "bytes": 7168,
+      "sha256": "ea3390df4eee6a74f50d0144b30bc215708d24aad1a7f4880e30817cbf4cafbc"
+    },
+    "WC/FTVIEW.WMF": {
+      "bytes": 49664,
+      "sha256": "80d942ed7ce52d889e736041c68dd8d6695ab6fc4afd5556e3ea2e09554fff00"
+    },
+    "WC/GIFVIEW.WMF": {
+      "bytes": 3298,
+      "sha256": "49162fa8e3eade9259cdf2bf1269065120eb394efb31a5e69208078322c2bb82"
+    },
+    "WC/GSPLAYER.WMF": {
+      "bytes": 15094,
+      "sha256": "dfa10695c44dfd581f378f3a674bba1d698c6328a1dc6da6d12932c523e41dee"
+    },
+    "WC/ILBMVIEW.WMF": {
+      "bytes": 18944,
+      "sha256": "5ff5186062e9531190596c2f96a8356440f4f0c97ddd580c12fe1d69df3a335b"
+    },
+    "WC/MCGSV.WMF": {
+      "bytes": 2154,
+      "sha256": "929e23debd0d6508e9f9d1d6f668aacd31d8724c69ced95154dfd01cb1d9ca62"
+    },
+    "WC/MENU.WMF": {
+      "bytes": 16896,
+      "sha256": "b487f5e86f1a28b05ebac6266b3656ed48de98f0928f6c695da14de94c128a05"
+    },
+    "WC/MENU/Hrust v1.3.spg": {
+      "bytes": 9762,
+      "sha256": "7609625d462b3e9a143561564f7b179be9e901ca0f742df598e68a6722d9fb20"
+    },
+    "WC/MENU/RUD v2.42.spg": {
+      "bytes": 14553,
+      "sha256": "45049127c571bf1a10fbc941583ea77a4f796df60511f7bff77ab070dd4cfba9"
+    },
+    "WC/MENU/WDC v1.60.$C": {
+      "bytes": 21777,
+      "sha256": "9bd3ca4886227769ae3727a5bf2840af4b8676680822004523db265535f1490e"
+    },
+    "WC/MOUNTER.WMF": {
+      "bytes": 42482,
+      "sha256": "5bb6b22fa6e3972e3bde5716332d144826280f361c28a63be9f5371041b58947"
+    },
+    "WC/PLASMATW.WMF": {
+      "bytes": 44032,
+      "sha256": "c4de7bc6a614d04766b5ce045c5bb260bcafef8c55c0dcf9a681a091d6832f85"
+    },
+    "WC/PLM.WMF": {
+      "bytes": 6524,
+      "sha256": "506d7da0a9d685aa1800007e304cacda4accbcbef7340d3767353d77be974ecc"
+    },
+    "WC/ROM_PROG.WMF": {
+      "bytes": 2022,
+      "sha256": "c33dc920ed9327a64fc2bb171ce11a5abd79563d2dca67cb547a90053328c7f8"
+    },
+    "WC/SCRSAVER.WMF": {
+      "bytes": 819,
+      "sha256": "28d0e101dc52dc3863ac7ed639d58e6d08338d9fcac6dcf67e5661b244dc575e"
+    },
+    "WC/SETIME.WMF": {
+      "bytes": 1762,
+      "sha256": "5cd01fe56b427f31a0c48940893dbcebb2abf0fba2591932ea4984e4c2e2fab1"
+    },
+    "WC/SETUP.WMF": {
+      "bytes": 6656,
+      "sha256": "2a2ad2f5ba58ce4f05f38e0ce4de44b085e972740c3f43aa6999936f91f25f3b"
+    },
+    "WC/TAPM.WMF": {
+      "bytes": 53760,
+      "sha256": "4e0e75c40b43e33600c593918a1c431b514a3a3516bce3dabb14d1ec855f7944"
+    },
+    "WC/TRDUMP.WMF": {
+      "bytes": 6137,
+      "sha256": "e8c07419396538b457a3d45a2662c4c452482ce584c31217f05bca8d17650845"
+    },
+    "WC/TRDisp.wmf": {
+      "bytes": 8552,
+      "sha256": "508cd851a69d0f93188862f02f0d1f936eb4bd331c1ea98ea38019d18fc63a43"
+    },
+    "WC/TXTEDIT.WMF": {
+      "bytes": 11311,
+      "sha256": "cd49aa5623db7288703bcb562d87d90134503cac6ef7e2e0eaa2214f42fcf8a3"
+    },
+    "WC/TXTVIEW.WMF": {
+      "bytes": 7168,
+      "sha256": "82a0886acb6fe53f356f9a3d052535529d1bd533bedaebb72bbf9c9cb4c4eebd"
+    },
+    "WC/TXTVIEW2.LIC": {
+      "bytes": 4377,
+      "sha256": "0dab92d0544f7b233403f14b84a663bdbfa746982eda629e7f4f9ffe1b036feb"
+    },
+    "WC/TXTVIEW2.WMF": {
+      "bytes": 158208,
+      "sha256": "e1d7dcee844774d19ec7280557316938d0e1b71bb229d8548dd9e8717f64d1fb"
+    },
+    "WC/UNZIP.WMF": {
+      "bytes": 16896,
+      "sha256": "472f304c9e235fdc431e1b4a334c1770fbb66d51e9c55693e9eb9de26e7ca4d8"
+    },
+    "WC/VIDEO_PL.WMF": {
+      "bytes": 3796,
+      "sha256": "28cd7750fb1da4393746657250c3916f5e6d9cfc405aed123eb086d577ab508c"
+    },
+    "WC/WPLAYER.WMF": {
+      "bytes": 33383,
+      "sha256": "dd5d9388217940c3766ef30e8c7ec134e73e0a1391aae52f0101ffb38ff4bc35"
+    },
+    "WC/wc.ini": {
+      "bytes": 1705,
+      "sha256": "5af443a6d1390bc13967136402186937477aa5b4aed74824e3229f79fe7c3db0"
+    },
+    "WC/wc.mnu": {
+      "bytes": 127,
+      "sha256": "1ef183a2f0b5bb3400d248b5f7cdd92ab8367c1ec626ab092f9850714542ed11"
+    },
+    "WC_History.txt": {
+      "bytes": 123730,
+      "sha256": "ccd0da05460420ee9a5a40a1e5cb2fda68f904909b6b4e4f48f6638e99a9a9df"
+    },
+    "WC_todo.txt": {
+      "bytes": 2130,
+      "sha256": "4a0354f31d95303a988e3b852519905c4cea1dcb17cd9cc730b96299ae52664f"
+    },
+    "boot.$C": {
+      "bytes": 30843,
+      "sha256": "c6eb325788f529f6c01dd97e5cb2ffce9e6055309673e5c9d32fa4f53962ae4a"
+    }
+  },
+  "changed_since_2026_12_12": [
+    "WC/GSPLAYER.WMF",
+    "WC_History.txt"
+  ],
+  "boot": {
+    "bytes": 30843,
+    "sha256": "c6eb325788f529f6c01dd97e5cb2ffce9e6055309673e5c9d32fa4f53962ae4a",
+    "limit_bytes": 32768,
+    "tail_room_bytes": 1925,
+    "note": "boot.$C тот же, что в выпуске 2026-12-12; BIOS TS-Conf читает boot.$c целыми кластерами: файл не длиннее 32768 байт"
+  },
+  "abi": {
+    "entry_count": 18,
+    "passed": true,
+    "entries": {
+      "START": "0x4000",
+      "NXTETY2": "0x4067",
+      "NXTETY": "0x413f",
+      "LOAD512": "0x43a0",
+      "SAVE512": "0x4398",
+      "CURIT": "0x44a5",
+      "GIPAG": "0x44d7",
+      "MKSG": "0x4880",
+      "DLSG": "0x49b4",
+      "SRHDRN": "0x4a4c",
+      "MKFILE": "0x4d34",
+      "MKDIR": "0x4d5b",
+      "DELFL": "0x4cdd",
+      "RENAME": "0x4d13",
+      "HDD": "0x4e71",
+      "DOS_SWP": "0x4ff8",
+      "DEHR": "0x5aaa",
+      "END": "0x5bf2"
+    },
+    "guard_in_build": true,
+    "unchanged_since": "2026-09-19"
+  },
+  "tests": {
+    "full_build_passed": true,
+    "build_log_sha256": "5b4b8438c673d9254721e6c5d20ef9a3191bf137249c23f8d9958ffbb3bc0364",
+    "unittest_runs": [
+      {
+        "tests": 24,
+        "status": "OK"
+      },
+      {
+        "tests": 3,
+        "status": "OK"
+      },
+      {
+        "tests": 17,
+        "status": "OK"
+      },
+      {
+        "tests": 7,
+        "status": "OK"
+      },
+      {
+        "tests": 22,
+        "status": "OK"
+      },
+      {
+        "tests": 51,
+        "status": "OK"
+      },
+      {
+        "tests": 10,
+        "status": "OK"
+      },
+      {
+        "tests": 8,
+        "status": "OK"
+      },
+      {
+        "tests": 4,
+        "status": "OK"
+      },
+      {
+        "tests": 5,
+        "status": "OK"
+      },
+      {
+        "tests": 18,
+        "status": "OK"
+      },
+      {
+        "tests": 114,
+        "status": "OK"
+      },
+      {
+        "tests": 108,
+        "status": "OK"
+      },
+      {
+        "tests": 13,
+        "status": "OK"
+      },
+      {
+        "tests": 30,
+        "status": "OK"
+      },
+      {
+        "tests": 78,
+        "status": "OK"
+      },
+      {
+        "tests": 5,
+        "status": "OK"
+      },
+      {
+        "tests": 36,
+        "status": "OK"
+      },
+      {
+        "tests": 5,
+        "status": "OK"
+      },
+      {
+        "tests": 21,
+        "status": "OK"
+      },
+      {
+        "tests": 2,
+        "status": "OK"
+      },
+      {
+        "tests": 55,
+        "status": "OK"
+      },
+      {
+        "tests": 1,
+        "status": "OK"
+      },
+      {
+        "tests": 2,
+        "status": "OK"
+      },
+      {
+        "tests": 4,
+        "status": "OK"
+      },
+      {
+        "tests": 23,
+        "status": "OK"
+      },
+      {
+        "tests": 8,
+        "status": "OK"
+      },
+      {
+        "tests": 19,
+        "status": "OK"
+      },
+      {
+        "tests": 14,
+        "status": "OK"
+      },
+      {
+        "tests": 3,
+        "status": "OK"
+      },
+      {
+        "tests": 9,
+        "status": "OK"
+      },
+      {
+        "tests": 4,
+        "status": "OK"
+      },
+      {
+        "tests": 39,
+        "status": "OK"
+      },
+      {
+        "tests": 74,
+        "status": "OK"
+      },
+      {
+        "tests": 31,
+        "status": "OK"
+      },
+      {
+        "tests": 23,
+        "status": "OK"
+      },
+      {
+        "tests": 8,
+        "status": "OK"
+      },
+      {
+        "tests": 21,
+        "status": "OK"
+      },
+      {
+        "tests": 24,
+        "status": "OK"
+      },
+      {
+        "tests": 2,
+        "status": "OK"
+      },
+      {
+        "tests": 17,
+        "status": "OK"
+      },
+      {
+        "tests": 6,
+        "status": "OK"
+      },
+      {
+        "tests": 24,
+        "status": "OK"
+      },
+      {
+        "tests": 9,
+        "status": "OK"
+      },
+      {
+        "tests": 34,
+        "status": "OK"
+      },
+      {
+        "tests": 16,
+        "status": "OK"
+      },
+      {
+        "tests": 18,
+        "status": "OK"
+      },
+      {
+        "tests": 34,
+        "status": "OK"
+      }
+    ],
+    "unittest_tests_total": 1103,
+    "suites": [
+      "test_allocator_wrap.py",
+      "test_boot_resources.py",
+      "test_copy_window.py",
+      "test_core32_regressions.py",
+      "test_core_driver_fixes.py",
+      "test_crash_paths.py",
+      "test_dates_api.py",
+      "test_dir_reuse.py",
+      "test_fat_allocator_hint.py",
+      "test_fat_stream_cache.py",
+      "test_file_time.py",
+      "test_filex_abi.py",
+      "test_filex_chain.py",
+      "test_filex_move.py",
+      "test_filex_overlay.py",
+      "test_filex_time.py",
+      "test_filex_truncate.py",
+      "test_full_plugin_table.py",
+      "test_io_failures.py",
+      "test_key_release.py",
+      "test_lfn_namespace.py",
+      "test_media_guard.py",
+      "test_overwrite_path.py",
+      "test_panel_top_clamp.py",
+      "test_plugin_api_fux.py",
+      "test_plugin_goto.py",
+      "test_plugin_manager.py",
+      "test_plugin_panel_refresh.py",
+      "test_rename.py",
+      "test_resident_call.py",
+      "test_sdzc_guard.py",
+      "test_setup_plugin.py",
+      "test_sfn_alias.py",
+      "test_spi_idle.py",
+      "test_txtedit_editing.py",
+      "test_txtedit_features.py",
+      "test_txtedit_navigation.py",
+      "test_txtedit_safety.py",
+      "test_txthex_viewer.py",
+      "test_volume_limit.py",
+      "test_wcfx_copy_bounds.py",
+      "test_wcini_version.py",
+      "test_wmf_dynamic.py"
+    ],
+    "plugin_suites": [
+      "test_ftview.py",
+      "test_gs.py",
+      "test_gsplayer.py",
+      "test_mounter.py",
+      "test_tapm.py",
+      "test_video_pl.py",
+      "test_video_pl_ft.py",
+      "test_wav.py",
+      "test_wplayer.py",
+      "test_wplayer_mtc.py"
+    ]
+  },
+  "unreal_runs": [
+    {
+      "build": "GSPLAYER.WMF 70ae8e8b (Build/gsplayer-wavfmt-20261213); код разбора и потока тот же, что в dfa10695",
+      "date": "2026-12-13",
+      "case": "unreal-ng, классический GS 1 МБ: форматы WAV",
+      "results": {
+        "24 бита 48000 стерео EXTENSIBLE, JUNK, FLLR до 4096, ID3 1,17 МБ (файл пользователя)": "окно «24-BIT WAV NOT SUPPORTED», после клавиши — панель; у выпуска 2026-12-12 — шум и «8-bit WAV»",
+        "24 бита EXTENSIBLE с FLLR и ID3": "окно «24-BIT WAV NOT SUPPORTED»",
+        "32 бита float": "окно «32-BIT FLOAT WAV NOT SUPPORTED»",
+        "6 каналов 16 бит": "окно «MULTICHANNEL WAV NOT SUPPORTED»",
+        "16 бит EXTENSIBLE моно 22050": "тон 1000 Гц 2 с",
+        "16 бит стерео 44100 с FLLR перед звуком и ID3 за ним": "тон 2 с, затем тишина; у выпуска 2026-12-12 после тона 1,75 с шума ID3"
+      },
+      "passed": true
+    },
+    {
+      "build": "GSPLAYER.WMF 70ae8e8b",
+      "date": "2026-12-13",
+      "case": "unreal-ng, классический GS и NeoGS: без изменений в прежних сценариях",
+      "results": {
+        "16 WAV-тонов на GS: 8000–48000 Гц, 8 и 16 бит, моно и стерео": "частота, уровень и длительность — как у выпуска 2026-12-12",
+        "NeoGS: MP3 → WAV 16 бит → MP3": "MP3 играет, WAV 1000 Гц 1,99 с, MP3 снова играет"
+      },
+      "passed": true
+    },
+    {
+      "build": "GSPLAYER.WMF dfa10695 (этот выпуск)",
+      "date": "2026-12-13",
+      "case": "unreal-ng, классический GS: окна сообщений в текстовых режимах 80x25, 80x30, 90x36",
+      "results": {
+        "24-BIT WAV NOT SUPPORTED, CAN'T PLAY MP3 WITHOUT NGS, CAN'T PLAY FROM SD (NGS)": "текст во второй строке окна, над ним пустая строка, отступы строки поровну",
+        "положение окна, колонки слева/справа и строки сверху/снизу": "80x25 — 23/23 и 10/11, 80x30 — 23/23 и 13/13, 90x36 — 28/28 и 16/16",
+        "цепочка: 8 бит → 24 бита (окно) → клавиша → Enter на 8-битном": "окно, панель, файл играет, затем следующий WAV и окно 32-битного float"
+      },
+      "passed": true
+    },
+    {
+      "build": "Build этой сборки",
+      "date": "2026-12-13",
+      "case": "машинные тесты GSPLAYER (в выпускной сборке)",
+      "results": {
+        "test_gsplayer.py": "заголовок #10, версия 0.998, проверка SD на NGS (DEVCHE), мягкий сброс GS и паузы после сброса NGS",
+        "test_wav.py": "заголовок через несколько секторов, дальние блоки и пределы поиска, проверка формата (25 случаев), текст и колонка окна, начало потока, нет чтения после конца звука, окно DEVCHE; шаг GS, прореживание, обработка блоков, конец данных, выход после последнего файла"
+      },
+      "passed": true
+    }
+  ],
+  "physical_zx_evolution": {
+    "date": "2026-12-13",
+    "checked": "на ZX Evolution пользователя с классическим GS по SMB залит и сверен обратным чтением побайтно GSPLAYER.WMF dfa10695 (15094 байт) этого выпуска; boot.$C c6eb3257, FILEX.WMF 5de91a15 и PLM.WMF 506d7da0 на карте те же; пользователь проверил: работает"
+  },
+  "physical_zx_evolution_tested": true,
+  "validation_scope": "Собранный код Z80, машинные тесты ядра и плагинов, прогоны настоящего WC в unreal-ng с классическим GS и NeoGS; Sound Player этого выпуска работает на физическом ZX Evolution пользователя."
+}
