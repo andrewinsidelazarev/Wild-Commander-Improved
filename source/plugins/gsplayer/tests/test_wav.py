@@ -57,6 +57,66 @@ def rd(cpu, a, n=1):
     return bytes(cpu.memory[a:a + n])
 
 
+# Claude - 2026-12-13 - begin
+WLD = 0x6006
+
+
+class Io:
+    """Файл для LOAD512 (API 48: B секторов подряд в HL) и журнал вызовов API."""
+
+    def __init__(self, data=b''):
+        self.data, self.pos, self.log = bytes(data), 0, []
+
+
+def call_io(cpu, addr, io, **regs):
+    """Как call, но вызовы WC (#6006) исполняет Io: LOAD512 читает файл."""
+    cpu.set_memory_block(CALLER, bytes((0xCD, addr & 255, addr >> 8, 0x76)))
+    cpu.set_breakpoint(CALLER + 3)
+    cpu.set_breakpoint(WLD)
+    cpu.pc, cpu.sp = CALLER, STACK
+    for k, v in regs.items():
+        setattr(cpu, k, v)
+    try:
+        for _ in range(100000):
+            cpu.ticks_to_stop = 10_000_000
+            cpu.run()
+            if cpu.pc == CALLER + 3:
+                return
+            if cpu.pc == WLD:
+                fn = cpu.a
+                io.log.append((fn, cpu.b, cpu.hl, cpu.de, cpu.bc, cpu.ix))
+                if fn == 48:
+                    n = 512 * cpu.b
+                    chunk = io.data[io.pos:io.pos + n]
+                    cpu.set_memory_block(cpu.hl, chunk + bytes(n - len(chunk)))
+                    io.pos += n
+                sp = cpu.sp
+                cpu.pc = cpu.memory[sp] | cpu.memory[sp + 1] << 8
+                cpu.sp = sp + 2
+        raise AssertionError(f'не вернулся, PC=#{cpu.pc:04X}')
+    finally:
+        cpu.clear_breakpoint(WLD)
+
+
+def chunk(cid, body):
+    return cid + struct.pack('<I', len(body)) + body + (b'\0' if len(body) & 1 else b'')
+
+
+def fmt_body(tag, ch, rate, bits, sub=None):
+    align = ch * ((bits + 7) // 8)
+    b = struct.pack('<HHIIHH', tag, ch, rate, rate * align, align, bits)
+    if sub is not None:
+        b += struct.pack('<HHI', 22, bits, 3) + struct.pack('<H', sub) + bytes.fromhex(
+            '000000001000800000aa00389b71')
+    return b
+
+
+def riff(*chunks):
+    body = b'WAVE' + b''.join(chunks)
+    return b'RIFF' + struct.pack('<I', len(body)) + body
+# Claude - 2026-12-13 - end
+
+
 def header(rate, ch, bits, extra=b'', fmt_len=16):
     align = ch * bits // 8
     fmt = struct.pack('<HHIIHH', 1, ch, rate, rate * align, align, bits)
@@ -143,6 +203,9 @@ class Wav(unittest.TestCase):
         cpu = machine()
         h, dofs = header(rate, ch, bits, extra, fmt_len)
         cpu.set_memory_block(LOBU2, h + bytes(512 - len(h)))
+        # Claude - 2026-12-13 - begin
+        cpu.set_memory_block(SYM['DAHL'], struct.pack('<I', 100000 + dofs))  # длина файла: блоки за ней не ищутся
+        # Claude - 2026-12-13 - end
         call(cpu, SYM['WAVHDR'])
         call(cpu, SYM['WAVSET'])
         return cpu, dofs
@@ -254,16 +317,226 @@ class Exit(unittest.TestCase):
                 self.assertEqual((cpu.hl, cpu.de), (0x1234, 0x5678))
 
 
+# Claude - 2026-12-13 - begin
+class Header(unittest.TestCase):
+    """Заголовок по секторам (WAVHDR), формат (WFMT) и окно с сообщением (WBAD)."""
+
+    def parse(self, data, size=None):
+        cpu = machine()
+        io = Io(data)
+        cpu.set_memory_block(SYM['DAHL'], struct.pack('<I', len(data) if size is None else size))
+        call_io(cpu, SYM['WAVHDR'], io)
+        u16 = lambda n: struct.unpack('<H', rd(cpu, SYM[n], 2))[0]
+        res = dict(tag=u16('WTAG'), sub=u16('WSUB'), ch=rd(cpu, SYM['WCH'])[0],
+                   rate=u16('WRATE') | rd(cpu, SYM['WRATE'] + 2)[0] << 16,
+                   bits=rd(cpu, SYM['WBITS'])[0], dofs=u16('WDOFS'),
+                   dlen=struct.unpack('<I', rd(cpu, SYM['WDLEN'], 4))[0], strm=u16('WSTRM'))
+        loads = [e for e in io.log if e[0] == 48]
+        # по одному сектору, подряд в LOBU2; поток продолжит с прочитанного
+        self.assertTrue(all(e[1] == 1 and e[2] == LOBU2 for e in loads), loads)
+        self.assertEqual(io.pos, res['strm'])
+        return cpu, res
+
+    def logic(self, bits, ch=2, rate=48000, dlen=6000):
+        """Как у Logic / Pro Tools: JUNK, fmt EXTENSIBLE, FLLR до 4088, data с 4096, ID3."""
+        head = riff(chunk(b'JUNK', bytes(28)), chunk(b'fmt ', fmt_body(0xFFFE, ch, rate, bits, sub=1)))
+        fill = 4088 - len(head) - 8
+        data = bytes(random.Random(3).randrange(256) for _ in range(dlen))
+        f = head + chunk(b'FLLR', bytes(fill)) + chunk(b'data', data) + chunk(b'ID3 ', b'ID3' + bytes(3000))
+        assert f.index(b'data') == 4088
+        return f
+
+    def test_logic_24(self):
+        cpu, r = self.parse(self.logic(24))
+        self.assertEqual((r['tag'], r['sub'], r['ch'], r['rate'], r['bits']), (0xFFFE, 1, 2, 48000, 24))
+        self.assertEqual((r['dofs'], r['dlen'], r['strm']), (4096, 6000, 4096))
+        call(cpu, SYM['WFMT'])
+        self.assertFalse(cpu.f & 0x40)
+        self.assertEqual(rd(cpu, cpu.hl, cpu.c), b'24-BIT WAV NOT SUPPORTED')
+
+    def test_logic_16(self):
+        cpu, r = self.parse(self.logic(16, dlen=10000))
+        self.assertEqual((r['dofs'], r['dlen'], r['strm'], r['bits']), (4096, 10000, 4096, 16))
+        call(cpu, SYM['WFMT'])
+        self.assertTrue(cpu.f & 0x40)
+        call(cpu, SYM['WAVSET'])
+        m = model(48000, 2, 16, 4096)
+        conv = struct.unpack('<H', rd(cpu, SYM['WCONV'] + 1, 2))[0]
+        self.assertEqual(conv, SYM[m['conv']])
+        # звук — ровно длина «data» от 4096, без ID3 за ней
+        call(cpu, SYM['WSPAN'])
+        wrb, wrt = struct.unpack('<HH', rd(cpu, SYM['WRB'], 4))
+        self.assertEqual(wrb * 2048 + wrt, 10000)
+
+    def test_straddle(self):
+        # заголовок «data» на границе секторов (508..515)
+        fmt = chunk(b'fmt ', fmt_body(1, 1, 22050, 16))
+        lst = 508 - 12 - len(fmt) - 8
+        f = riff(fmt, chunk(b'LIST', bytes(lst)), chunk(b'data', bytes(5000)))
+        cpu, r = self.parse(f)
+        self.assertEqual((r['dofs'], r['dlen'], r['strm'], r['rate'], r['bits']), (516, 5000, 1024, 22050, 16))
+        # «fmt » на границе: частота и разрядность во втором секторе
+        junk = 500 - 12 - 8
+        f = riff(chunk(b'JUNK', bytes(junk)), chunk(b'fmt ', fmt_body(1, 2, 44100, 16)),
+                 chunk(b'data', bytes(5000)))
+        cpu, r = self.parse(f)
+        self.assertEqual((r['ch'], r['rate'], r['bits'], r['dofs'], r['strm']), (2, 44100, 16, 532, 1024))
+
+    def test_far_and_limits(self):
+        fmt = chunk(b'fmt ', fmt_body(1, 2, 22050, 8))
+        # блок 50000 байт перед data: сектора читаются подряд до заголовка
+        f = riff(fmt, chunk(b'LIST', bytes(50000)), chunk(b'data', bytes(3000)))
+        cpu, r = self.parse(f)
+        self.assertEqual((r['dofs'], r['dlen'], r['strm']), (50052, 3000, 50176))
+        # блок от 64 КБ — дальше не искать: данные неизвестны, поток с 512
+        f = riff(fmt, chunk(b'LIST', bytes(70000)), chunk(b'data', bytes(3000)))
+        cpu, r = self.parse(f)
+        self.assertEqual((r['dofs'], r['dlen'], r['strm'], r['rate']), (44, 0xFFFFFFFF, 512, 22050))
+        # следующий блок дальше 60 КБ — тоже
+        f = riff(fmt, chunk(b'LIST', bytes(61500)), chunk(b'data', bytes(3000)))
+        cpu, r = self.parse(f)
+        self.assertEqual((r['dofs'], r['dlen'], r['strm']), (44, 0xFFFFFFFF, 512))
+        # файл обрезан: заголовок следующего блока за концом файла
+        f = riff(fmt, chunk(b'LIST', bytes(1000)), chunk(b'data', bytes(3000)))
+        cpu, r = self.parse(f[:600])
+        self.assertEqual((r['dofs'], r['dlen'], r['strm']), (44, 0xFFFFFFFF, 512))
+
+    def test_canonical(self):
+        # без RIFF — поля канонического заголовка
+        h = bytearray(512)
+        struct.pack_into('<HHI', h, 20, 3, 2, 32000)
+        h[34] = 32
+        cpu, r = self.parse(bytes(h) + bytes(4096))
+        self.assertEqual((r['tag'], r['ch'], r['rate'], r['bits'], r['dofs'], r['strm']), (3, 2, 32000, 32, 44, 512))
+
+    def fmt(self, tag, ch, bits, sub=0):
+        cpu = machine()
+        cpu.set_memory_block(SYM['WTAG'], struct.pack('<HH', tag, sub))
+        cpu.memory[SYM['WCH']] = ch
+        cpu.memory[SYM['WBITS']] = bits
+        call(cpu, SYM['WFMT'])
+        if cpu.f & 0x40:
+            return cpu, None
+        return cpu, rd(cpu, cpu.hl, cpu.c).decode()
+
+    def test_formats(self):
+        for tag, ch, bits, sub, want in (
+                (1, 1, 8, 0, None), (1, 2, 8, 0, None), (1, 1, 16, 0, None), (1, 2, 16, 0, None),
+                (0xFFFE, 2, 16, 1, None), (0xFFFE, 1, 8, 1, None),
+                (1, 2, 24, 0, '24-BIT WAV NOT SUPPORTED'), (0xFFFE, 2, 24, 1, '24-BIT WAV NOT SUPPORTED'),
+                (1, 1, 32, 0, '32-BIT WAV NOT SUPPORTED'), (1, 1, 12, 0, '12-BIT WAV NOT SUPPORTED'),
+                (3, 2, 32, 0, '32-BIT FLOAT WAV NOT SUPPORTED'), (0xFFFE, 2, 32, 3, '32-BIT FLOAT WAV NOT SUPPORTED'),
+                (3, 1, 64, 0, '64-BIT FLOAT WAV NOT SUPPORTED'),
+                (1, 6, 16, 0, 'MULTICHANNEL WAV NOT SUPPORTED'), (0xFFFE, 6, 24, 1, 'MULTICHANNEL WAV NOT SUPPORTED'),
+                (1, 3, 8, 0, 'MULTICHANNEL WAV NOT SUPPORTED'),
+                (1, 0, 16, 0, 'WAV FORMAT NOT SUPPORTED'), (2, 1, 4, 0, 'WAV FORMAT NOT SUPPORTED'),
+                (7, 1, 8, 0, 'WAV FORMAT NOT SUPPORTED'), (1, 1, 4, 0, 'WAV FORMAT NOT SUPPORTED'),
+                (1, 2, 100, 0, 'WAV FORMAT NOT SUPPORTED'), (3, 2, 8, 0, 'WAV FORMAT NOT SUPPORTED'),
+                (0xFFFE, 2, 16, 2, 'WAV FORMAT NOT SUPPORTED'), (0x101, 1, 8, 0, 'WAV FORMAT NOT SUPPORTED'),
+                (0xFFFF, 1, 8, 0, 'WAV FORMAT NOT SUPPORTED')):
+            with self.subTest(tag=tag, ch=ch, bits=bits, sub=sub):
+                cpu, txt = self.fmt(tag, ch, bits, sub)
+                self.assertEqual(txt, want)
+                if txt:
+                    self.assertEqual(len(txt) % 2, 0)
+
+    def test_window(self):
+        # строка — по центру 32 колонок окна (колонка 0 — рамка), выход в панель
+        for tag, ch, bits in ((1, 2, 24), (3, 2, 32), (1, 6, 16), (2, 1, 4)):
+            with self.subTest(tag=tag, ch=ch, bits=bits):
+                cpu, txt = self.fmt(tag, ch, bits)
+                io = Io()
+                cpu.memory[SYM['ESTAT']] = 2
+                cpu.set_memory_block(SYM['ERWND'] + 2, bytes((23, 10)))  # прежнее открытие
+                call_io(cpu, SYM['WBAD'], io, hl=cpu.hl, bc=cpu.bc)
+                fns = [e[0] for e in io.log]
+                self.assertEqual(fns[:2], [1, 3])  # PRWOW, PRSRW
+                self.assertEqual(io.log[0][5], SYM['ERWND'])
+                # X/Y 255 — PRWOW ставит окно по центру текущего текстового режима
+                self.assertEqual(rd(cpu, SYM['ERWND'] + 2, 2), b'\xff\xff')
+                self.assertEqual(rd(cpu, SYM['ERWND'] + 4, 2), bytes((34, 4)))  # W, H
+                pr = io.log[1]
+                d, e, n = pr[3] >> 8, pr[3] & 255, pr[4]
+                self.assertEqual(rd(cpu, pr[2], n).decode(), txt)
+                self.assertEqual(d, 2)  # над строкой — пустая, под ней — рамка
+                self.assertEqual(e - 1, 32 - (e - 1 + n), (e, n))
+                self.assertIn(46, fns)  # клавиша
+                self.assertIn(2, fns)  # окно закрыто
+                self.assertEqual(cpu.a, 0)  # в панель
+
+    def test_devche(self):
+        # SD на NeoGS (+29 панели = 2): окно ERWND, строка по центру во второй строке, Z
+        cpu = machine()
+        panel = 0x6800
+        for dev, opened in ((2, True), (1, False)):
+            with self.subTest(dev=dev):
+                cpu.memory[panel + 29] = dev
+                io = Io()
+                call_io(cpu, SYM['DEVCHE'], io, ix=panel, a=0x55)
+                fns = [e[0] for e in io.log]
+                if not opened:
+                    self.assertEqual(fns, [])
+                    self.assertFalse(cpu.f & 0x40)  # NZ — играть
+                    continue
+                self.assertEqual(fns[:3], [15, 1, 3])  # GEDPL, PRWOW, PRSRW
+                self.assertEqual(io.log[1][5], SYM['ERWND'])
+                pr = io.log[2]
+                d, e, n = pr[3] >> 8, pr[3] & 255, pr[4]
+                self.assertEqual(rd(cpu, pr[2], n).decode(), "CAN'T PLAY FROM SD (NGS)")
+                self.assertEqual(d, 2)
+                self.assertEqual(e - 1, 32 - (e - 1 + n), (e, n))
+                self.assertEqual(fns[3:], [46, 47, 2])  # клавиша, окно закрыто
+                self.assertEqual(cpu.a, 0)
+                self.assertTrue(cpu.f & 0x40)  # Z — в панель
+# Claude - 2026-12-13 - end
+
+
 class Tail(unittest.TestCase):
     """Хвост потока: в GS — только звук до конца данных, хвост блока — тишина."""
 
-    def span(self, cpu, dlen, dofs, size):
+    # Claude - 2026-12-13 - begin
+    def span(self, cpu, dlen, dofs, size, strm=512):
+        cpu.set_memory_block(SYM['WSTRM'], struct.pack('<H', strm))
+        # Claude - 2026-12-13 - end
         cpu.set_memory_block(SYM['WDLEN'], struct.pack('<I', dlen))
         cpu.set_memory_block(SYM['WDOFS'], struct.pack('<H', dofs))
         cpu.set_memory_block(SYM['DAHL'], struct.pack('<I', size))
         call(cpu, SYM['WSPAN'])
         return (struct.unpack('<H', rd(cpu, SYM['WRB'], 2))[0],
                 struct.unpack('<H', rd(cpu, SYM['WRT'], 2))[0])
+
+    # Claude - 2026-12-13 - begin
+    def test_span_stream(self):
+        # поток с WSTRM (сектор за заголовком): звук — от него до конца данных
+        cpu = machine()
+        rnd = random.Random(7)
+        cases = [(44908800, 4096, 46085218, 4096), (10000, 4096, 20000, 4096), (100, 516, 2000, 1024),
+                 (3000, 50052, 60000, 50176), (0, 4096, 100000, 4096), (10, 4096, 4106, 4608)]
+        for _ in range(300):
+            strm = 512 * rnd.randrange(1, 122)
+            cases.append((rnd.choice((0, rnd.randrange(1 << 32), rnd.randrange(1 << 20))),
+                          rnd.randrange(max(12, strm - 510), strm + 1, 2), rnd.randrange(1 << 26), strm))
+        for dlen, dofs, size, strm in cases:
+            with self.subTest(dlen=dlen, dofs=dofs, size=size, strm=strm):
+                end = min(dofs + (dlen or (1 << 40)), size)
+                n = max(0, end - strm)
+                self.assertEqual(self.span(cpu, dlen, dofs, size, strm), ((n >> 11) & 0xFFFF, n & 2047))
+
+    def test_wblk_after_end(self):
+        # звук кончился — WBLK сектора не читает
+        cpu = machine()
+        cpu.set_input_callback(lambda port: 0)  # GS принимает сразу
+        for wrb, wrt, loads in ((0, 0, 0), (0, 100, 1), (1, 0, 1)):
+            with self.subTest(wrb=wrb, wrt=wrt):
+                cpu.set_memory_block(SYM['WRB'], struct.pack('<HH', wrb, wrt))
+                cpu.set_memory_block(SYM['WCONV'] + 1, struct.pack('<H', SYM['WRAW']))
+                cpu.memory[SYM['WBITS']] = 8
+                cpu.set_memory_block(SYM['DAHL'], struct.pack('<I', 1 << 20))
+                call(cpu, SYM['PBSHW'])  # полоса хода — по длине файла
+                io = Io(bytes(8192))
+                call_io(cpu, SYM['WBLK'], io)
+                self.assertEqual(len([e for e in io.log if e[0] == 48]), loads)
+    # Claude - 2026-12-13 - end
 
     def test_span(self):
         cpu = machine()

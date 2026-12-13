@@ -1287,8 +1287,16 @@ EL3 ADD IX,DE : DEC C : JR NZ,EL1
         RET
 
 ;---------------------------------------
-WAVMUZ LD IX,MN2WND : CALL PRWOW
-        LD HL,LOBU2 : LD B,1 : CALL LOAD512
+; Claude - 2026-12-13 - begin
+; Заголовок разбирается до окна плеера (прежде здесь открывалось окно и
+; читался первый сектор — теперь он читается в WAVHDR). Формат, который плеер
+; не играет (24 и 32 бита, не PCM, больше двух каналов), — окно с сообщением
+; вместо окна плеера и выход по клавише: прежде такой файл шёл как 8-битный,
+; шумом, и окно писало «8-bit WAV».
+WAVMUZ CALL WAVHDR
+        CALL WFMT : JP NZ,WBAD
+        LD IX,MN2WND : CALL PRWOW
+; Claude - 2026-12-13 - end
 
 ; Claude - 2026-12-12 - begin
 ; Частота WAV. Прежде частота бралась по таблице (8000 / 11025 / 16000 /
@@ -1299,7 +1307,6 @@ WAVMUZ LD IX,MN2WND : CALL PRWOW
 ; считается из частоты, а файл чаще 37500 Гц хост прореживает до неё.
 ; 16 бит — старший байт отсчёта. Стерео чаще 25000 Гц сводится в моно:
 ; классический GS на 12 МГц больше двух байтов на кадр не успевает принять.
-        CALL WAVHDR
         CALL WAVSET
         CALL WSPAN
 ; Claude - 2026-12-12 - end
@@ -1399,47 +1406,121 @@ NXF LD A,1 : OR A : RET
 EXF LD A,2 : OR A : RET
 ; Claude - 2026-12-12 - begin
 ;---------------------------------------
-; WAVHDR — заголовок из первого сектора (LOBU2): WRATE (24 бита), WCH, WBITS,
-; WDOFS (смещение данных). Без «RIFF» / «WAVE» и блоков остаются смещения
-; канонического заголовка: +22, +24, +34, данные с 44.
+; Claude - 2026-12-13 - begin
+; WAVHDR — заголовок: WTAG (формат), WCH, WRATE (24 бита), WBITS, WSUB (подтип
+; WAVE_FORMAT_EXTENSIBLE), WDOFS и WDLEN (блок «data»); WSTRM — смещение в
+; файле, с которого пойдёт поток: сектор за последним прочитанным.
+; Блоки ищутся до 60 КБ от начала файла, сектора читаются подряд (WGB).
+; Прежде «data» искался только в первом секторе: у файлов с заполнителем
+; перед звуком (блок FLLR у Logic и Pro Tools, звук с 4096-го байта) начало
+; и длина звука были неизвестны, и после звука играли ID3 и прочие блоки.
+; Без «RIFF» / «WAVE» и блоков остаются поля канонического заголовка:
+; +20, +22, +24, +34, данные с 44.
 WAVHDR LD HL,#FFFF : LD (WDLEN),HL : LD (WDLEN+2),HL ;длина «data» неизвестна
+        LD HL,LOBU2 : LD B,1 : CALL LOAD512 ;первый сектор
+        XOR A : LD (WSEC),A
+        LD H,A : LD L,A : LD (WSUB),HL
+        LD HL,(LOBU2+20) : LD (WTAG),HL
         LD HL,(LOBU2+24) : LD (WRATE),HL
         LD A,(LOBU2+26) : LD (WRATE+2),A
         LD A,(LOBU2+22) : LD (WCH),A
         LD A,(LOBU2+34) : LD (WBITS),A
         LD HL,44 : LD (WDOFS),HL
-        LD HL,LOBU2 : LD DE,T_RIFF : CALL CMP4 : RET NZ
-        LD HL,LOBU2+8 : LD DE,T_WAVE : CALL CMP4 : RET NZ
-        LD HL,LOBU2+12
-WH1 LD DE,LOBU2+512-8 : OR A : SBC HL,DE : ADD HL,DE : RET NC
-        LD DE,T_FMT : CALL CMP4 : JR NZ,WH2
-        PUSH HL
-        LD DE,8+2 : ADD HL,DE
-        LD A,(HL) : LD (WCH),A ;каналы (+2)
-        INC HL : INC HL
-        LD E,(HL) : INC HL : LD D,(HL) : INC HL : LD (WRATE),DE
-        LD A,(HL) : LD (WRATE+2),A ;частота (+4)
-        LD DE,14-6 : ADD HL,DE
-        LD A,(HL) : LD (WBITS),A ;разрядность (+14)
-        POP HL
-        JR WH3
-WH2 LD DE,T_DATA : CALL CMP4 : JR NZ,WH3
-        PUSH HL
-        LD DE,4 : ADD HL,DE
-        LD DE,WDLEN : LD BC,4 : LDIR ;длина данных
-        POP HL
-        LD DE,8-LOBU2 : ADD HL,DE : LD (WDOFS),HL
+        LD HL,LOBU2 : LD DE,T_RIFF : CALL CMP4 : JP NZ,WHEND
+        LD HL,LOBU2+8 : LD DE,T_WAVE : CALL CMP4 : JP NZ,WHEND
+        LD HL,12
+WH1 LD (WP),HL ;блок со смещения WP: имя и длина — в WCK
+        LD DE,#F000 : OR A : SBC HL,DE : JR NC,WHEND ;дальше 60 КБ не искать
+        LD HL,(DADE) : LD A,H : OR L : JR NZ,WH2
+        LD HL,(WP) : LD DE,8 : ADD HL,DE : EX DE,HL
+        LD HL,(DAHL) : OR A : SBC HL,DE : JR C,WHEND ;за концом файла
+WH2 LD HL,(WP) : LD DE,WCK : LD B,8
+WH3 CALL WGB : LD (DE),A : INC HL : INC DE : DJNZ WH3
+        LD HL,WCK : LD DE,T_DATA : CALL CMP4 : JR NZ,WH4
+        LD HL,(WP) : LD DE,8 : ADD HL,DE : LD (WDOFS),HL
+        LD HL,WCK+4 : LD DE,WDLEN : LD BC,4 : LDIR ;длина данных
+        JR WHEND
+WH4 LD HL,WCK : LD DE,T_FMT : CALL CMP4 : CALL Z,WHFMT
+        LD HL,(WCK+6) : LD A,H : OR L : JR NZ,WHEND ;блок от 64 КБ — дальше не искать
+        LD HL,(WP) : LD DE,(WCK+4) : ADD HL,DE : JR C,WHEND
+        LD DE,8 : ADD HL,DE : JR C,WHEND
+        BIT 0,L : JR Z,WH1 ;блоки — с чётного байта
+        INC HL : LD A,H : OR L : JR NZ,WH1
+WHEND LD A,(WSEC) : INC A : ADD A,A : LD H,A : LD L,0 : LD (WSTRM),HL
         RET
-WH3 PUSH HL
-        LD DE,4 : ADD HL,DE
-        LD E,(HL) : INC HL : LD D,(HL) : INC HL
-        LD A,(HL) : INC HL : OR (HL)
-        POP HL
-        RET NZ ;блок от 64 КБ — дальше не искать
-        ADD HL,DE : RET C
-        LD DE,8 : ADD HL,DE : RET C
-        BIT 0,L : JR Z,WH1
-        INC HL : JR WH1
+; WHFMT — поля «fmt » от начала его данных: формат +0, каналы +2,
+; частота +4, разрядность +14, подтип EXTENSIBLE +24 (если блок от 26 байт).
+WHFMT LD HL,(WP) : LD DE,8 : ADD HL,DE
+        CALL WGB : LD (WTAG),A : INC HL
+        CALL WGB : LD (WTAG+1),A : INC HL
+        CALL WGB : LD (WCH),A : INC HL : INC HL
+        CALL WGB : LD (WRATE),A : INC HL
+        CALL WGB : LD (WRATE+1),A : INC HL
+        CALL WGB : LD (WRATE+2),A
+        LD DE,14-6 : ADD HL,DE
+        CALL WGB : LD (WBITS),A
+        LD DE,(WCK+4) : LD A,E : SUB 26 : LD A,D : SBC A,0 : RET C
+        LD DE,24-14 : ADD HL,DE
+        CALL WGB : LD (WSUB),A : INC HL
+        CALL WGB : LD (WSUB+1),A
+        RET
+; WGB — байт файла со смещения HL (меньше 61 КБ): A. Сектора читаются в
+; LOBU2 только вперёд, WSEC — сектор в буфере. BC, DE, HL целы.
+WGB PUSH BC : PUSH DE : PUSH HL
+        LD A,H : SRL A : LD E,A ;сектор
+WGB1 LD A,(WSEC) : CP E : JR NC,WGB2
+        INC A : LD (WSEC),A
+        PUSH DE : LD HL,LOBU2 : LD B,1 : CALL LOAD512 : POP DE
+        JR WGB1
+WGB2 POP HL : PUSH HL
+        LD A,H : AND 1 : OR high LOBU2 : LD H,A
+        LD A,(HL)
+        POP HL : POP DE : POP BC
+        RET
+;-------
+; WFMT — формат, который плеер играет: PCM (формат 1 или EXTENSIBLE с
+; подтипом 1), 1–2 канала, 8 или 16 бит — Z. Иначе NZ, HL — строка для окна,
+; C — её длина (чётная: по центру 32 колонок окна).
+WFMT LD HL,(WTAG)
+        LD A,H : INC A : JR NZ,WF1
+        LD A,L : CP #FE : JR NZ,WF1
+        LD HL,(WSUB) ;EXTENSIBLE — формат в подтипе
+WF1 LD A,H : OR A : JR NZ,WFX
+        LD A,(WCH) : CP 3 : JR NC,WFM
+        OR A : JR Z,WFX
+        LD A,L : CP 1 : JR Z,WF2
+        CP 3 : JR NZ,WFX
+        LD HL,TFLT : LD C,30 : JR WF3 ;с плавающей точкой
+WF2 LD A,(WBITS) : CP 8 : RET Z
+        CP 16 : RET Z
+        LD HL,TBIT : LD C,24
+WF3 LD A,(WBITS) : CP 10 : JR C,WFX
+        CP 100 : JR NC,WFX
+        LD B,"0"-1 ;разрядность — две цифры в начале строки
+WF4 INC B : SUB 10 : JR NC,WF4
+        ADD A,"0"+10
+        LD (HL),B : INC HL : LD (HL),A : DEC HL
+        OR 1 ;NZ
+        RET
+WFM LD HL,TMCH : LD C,30 : OR 1 : RET
+WFX LD HL,TFMX : LD C,24 : OR 1 : RET
+; WBAD — сообщение HL (C знаков) и по клавише выход в панель (и для MP3 без
+; NeoGS).
+WBAD CALL MSGBOX
+        XOR A : LD (ESTAT),A
+        JP GAF2
+; MSGBOX — окно ERWND с сообщением HL (C знаков, число чётное): текст во
+; второй строке по центру 32 колонок, ждать клавишу, закрыть (и для DEVCHE).
+MSGBOX PUSH HL : PUSH BC
+        LD HL,#FFFF : LD (ERWND+2),HL ;X/Y 255 — по центру экрана
+        LD IX,ERWND : CALL PRWOW
+        POP BC : POP HL
+        LD A,32 : SUB C : SRL A : INC A : LD E,A : LD D,2
+        LD B,0 : CALL PRSRW
+        CALL USPO
+        CALL NUSP
+        JP RRESB
+; Claude - 2026-12-13 - end
 
 CMP4 PUSH HL : LD B,4
 CM1 LD A,(DE) : CP (HL) : JR NZ,CM2
@@ -1633,6 +1714,11 @@ WHD2 OR 1
         RET
 ;-------
 WBLK CALL PBPR
+; Claude - 2026-12-13 - begin
+; Звук кончился — сектора дальше не читать: поток может начинаться дальше
+; 512-го байта (WSTRM), и блоков по длине файла (BLKZ) больше, чем звука.
+        LD HL,(WRB) : LD A,H : OR L : LD HL,(WRT) : OR H : OR L : RET Z
+; Claude - 2026-12-13 - end
         LD HL,LOBU2 : LD B,4 : CALL LOAD512
         CALL WTAIL : RET Z ;звук кончился — блок не передавать
         LD (WCUT),HL
@@ -1667,6 +1753,10 @@ WS1 IN A,(#BB) : RLCA : JR C,WS1 : OUTI
 ; данных — что угодно (нули у 8 бит — минимум, щелчок; блок LIST за «data»).
 ; WSPAN — сколько звука в потоке: конец данных — min(WDOFS + длина «data»,
 ; длина файла); WRB — целых блоков, WRT — байтов в последнем.
+; Claude - 2026-12-13 - begin
+; Поток начинается с WSTRM — с сектора за прочитанным заголовком (WAVHDR);
+; звук до него, меньше сектора, не играется — как прежде у первого сектора.
+; Claude - 2026-12-13 - end
 WSPAN LD HL,(WDLEN) : LD DE,(WDLEN+2)
         LD A,H : OR L : OR D : OR E : JR NZ,WSP1
         DEC HL : LD D,H : LD E,L ;длина 0 — неизвестна
@@ -1677,7 +1767,9 @@ WSP2 LD BC,(DADE) : EX DE,HL : OR A : SBC HL,BC : ADD HL,BC : EX DE,HL
         JR C,WSP3 : JR NZ,WSP4 ;старшие слова: меньше / больше длины файла
         LD BC,(DAHL) : OR A : SBC HL,BC : ADD HL,BC : JR C,WSP3
 WSP4 LD HL,(DAHL) : LD DE,(DADE) ;дальше конца файла — до конца файла
-WSP3 LD BC,512 : OR A : SBC HL,BC : JR NC,WSP5
+; Claude - 2026-12-13 - begin
+WSP3 LD BC,(WSTRM) : OR A : SBC HL,BC : JR NC,WSP5 ;было LD BC,512
+; Claude - 2026-12-13 - end
         LD A,D : OR E : JR Z,WSP6
         DEC DE
 WSP5 LD A,H : AND 7 : LD B,A : LD C,L : LD (WRT),BC
@@ -1806,13 +1898,12 @@ CV16DE LD A,H : CP high (LOBU2+2048) : JR C,CV16D
 ; сообщением и выход по клавише. Поток MP3 идёт тем же циклом, что WAV:
 ; обработка блока (WCONV) для него — «как есть».
 MP3MUZ CALL NGSDET : JR NZ,MP3GO
-        LD IX,ERWND : CALL PRWOW
-        LD HL,TXTNG : LD DE,#0104 : LD BC,26 : CALL PRSRW
-        CALL USPO
-        CALL NUSP
-        CALL RRESB
-        XOR A : LD (ESTAT),A
-        JP GAF2
+; Claude - 2026-12-12 - end
+; Claude - 2026-12-13 - begin
+; Окно — то же, что у неподдерживаемого WAV (WBAD): симметричное, по центру.
+        LD HL,TXTNG : LD C,26 : JP WBAD
+; Claude - 2026-12-13 - end
+; Claude - 2026-12-12 - begin
 MP3GO LD HL,WRAW : LD (WCONV+1),HL
         LD HL,#FFFF : LD (WRB),HL ;MP3 — блоки целиком, сколько их есть (WTAIL)
         LD IX,MN2WND : CALL PRWOW
@@ -2046,13 +2137,11 @@ DEVCHE LD A,(IX+29) : CP 2 : RET NZ
 
         CALL GEDPL
 
-        LD IX,ERWND : CALL PRWOW
-        LD HL,TXTER : LD DE,#0103 : LD BC,26 : CALL PRSRW
-
-        CALL USPO
-        CALL NUSP
-
-        CALL RRESB
+; Claude - 2026-12-13 - begin
+; Окно — то же, что у WAV и MP3 (MSGBOX): симметричное, по центру экрана,
+; текст по центру; было окно в одну строку и текст на колонку левее центра.
+        LD HL,TXTER : LD C,TXTERL : CALL MSGBOX
+; Claude - 2026-12-13 - end
 
         XOR A
         RET
@@ -2281,9 +2370,17 @@ WAITING_GS
         DB #E,"("
 WAITSEC DB "7",")",0
 ;-------
+; Claude - 2026-12-13 - begin
+; Окно сообщения (MSGBOX): две строки, текст во второй — над ним пустая
+; строка под полосой заголовка, под ним нижняя рамка, по вертикали
+; симметрично (как окно «Insert boot drive» ядра); было в одну строку (1+2).
+; X/Y 255 — PRWOW ставит окно по центру экрана текущего текстового режима
+; (80x25, 80x30, 90x36) и записывает сюда вычисленные, поэтому MSGBOX перед
+; открытием взводит 255.
 ERWND DB 3+16+128,0
         DB 255,255 ;  X,Y
-        DB 32+2,1+2 ; W,H
+        DB 32+2,2+2 ; W,H
+; Claude - 2026-12-13 - end
         DB %00101111 ;PAPER+INK
         DB 0
         DW #0000 ;    BUFFER
@@ -2291,7 +2388,12 @@ ERWND DB 3+16+128,0
 ;-------
 TXT2 DS CONTLNG
 ; Андрей Карпов (andykarpov) - 2026-12-10 - begin (PR #16)
-TXTER DB "CAN'T PLAY FROM SD(NGS)!!!"
+; Claude - 2026-12-13 - begin
+; Было "CAN'T PLAY FROM SD(NGS)!!!" — 27 знаков, по центру 32 колонок не встать.
+TXTER DB "CAN'T PLAY FROM SD (NGS)"
+TXTERL EQU $-TXTER
+        ASSERT (32-TXTERL)%2 == 0
+; Claude - 2026-12-13 - end
 ; Андрей Карпов (andykarpov) - 2026-12-10 - end
 
 MODE1 DB "MOD Player",0
@@ -2340,6 +2442,18 @@ WDIG NOP
 WHALF NOP ;1 — каждый второй кадр (тяжёлые форматы)
 WRES NOP ;1 — GS после прошлого WAV ждёт следующий (метка #5A)
 ; Claude - 2026-12-12 - end
+; Claude - 2026-12-13 - begin
+WTAG DW 1 ;формат: 1 — PCM, 3 — с плавающей точкой, #FFFE — EXTENSIBLE
+WSUB DW 0 ;подтип EXTENSIBLE (первое слово GUID)
+WSEC NOP ;сектор файла в LOBU2 при разборе заголовка
+WSTRM DW 512 ;смещение в файле, с которого идёт поток
+WP DW 0 ;смещение заголовка блока
+WCK DS 8 ;имя и длина блока
+TBIT DB "nn-BIT WAV NOT SUPPORTED"
+TFLT DB "nn-BIT FLOAT WAV NOT SUPPORTED"
+TMCH DB "MULTICHANNEL WAV NOT SUPPORTED"
+TFMX DB "WAV FORMAT NOT SUPPORTED"
+; Claude - 2026-12-13 - end
 
 EDITOR0 DB "UNKNOWN",0
 EDITOR1 DB "Digital Music Maker",0
