@@ -4,12 +4,12 @@
 ; ABI таблицы переходов:
 ;   #3800 SELDEV  — настроить SMUC и выбрать A=0 master либо A<>0 slave;
 ;   #3803 SMUCini — обнаружить и инициализировать IDE, Z=успех;
-;   #3806 REINI   — повторно выбрать накопитель;
-;   #3809 XPOZI   — DE:HL=LBA, сохранить позицию и подготовить регистры IDE;
+;   #3806 REINI   — пустая повторная инициализация (RET);
+;   #3809 XPOZI   — DE:HL=LBA, сохранить позицию; в порты IDE её пишет обмен (REREG);
 ;   #380C PROZ    — подготовить внутреннюю позицию без изменения LTHL/LTDE;
 ;   #380F RDDSE   — HL=буфер, A=число читаемых секторов по 512 байт;
 ;   #3812 SDDSE   — HL=буфер, A=число записываемых секторов по 512 байт;
-;   #3815 RDD256  — чтение A блоков по 256 байт.
+;   #3815 RDD256  — чтение A секторов, каждые 256 байт — в свои 512 байт буфера.
 ; Обмен идёт через регистры SMUC; длинные циклы явно выражены DUP/EDUP.
 
         IFNDEF __ALASM_CORG_ACTIVE
@@ -143,7 +143,7 @@ BLKNUM  DS 4
 DRVRE   NOP
 
 
-; Установить линейную позицию и преобразовать LBA28 в регистры IDE.
+; Запомнить линейную позицию (LTHL/LTDE) и LBA28 для регистров IDE (BLKNUM).
 XPOZI   LD (LTHL),HL,(LTDE),DE
 PROZ    LD A,H,H,D,D,E,E,A
 
@@ -154,9 +154,11 @@ PROZ    LD A,H,H,D,D,E,E,A
 
 REREG   PUSH HL,DE
         IFDEF IDE_CHS
-        LD A,(CHS_SPT):OR A:JP NZ,CHS_REREG     ; диск без LBA (IDE_CHS.INC)
-        ENDIF
+        JP CHS_REREG                            ; LBA или CHS (IDE_CHS.INC)
+        ELSE
         LD HL,(BLKNUM)
+        ENDIF
+REREG_LBA
         LD DE,(BLKNUM+2)
 
         LD A,H:AND %00001111:LD H,A
@@ -257,9 +259,10 @@ REINI   RET
 ; Проверить наличие IDE-команды IDENTIFY и корректность адресных регистров.
 SMUCini
         IFDEF IDE_CHS
-        CALL CHS_RESET
-        ENDIF
+        CALL CHS_RESET                          ; и SET_CHA
+        ELSE
         CALL SET_CHA
+        ENDIF
         LD A,#08:CALL COMM
 
         LD HL,256:CALL YDET:JR NZ,RU
@@ -278,15 +281,18 @@ SMUCini
         LD A,D:OR E,H:JR NZ,RU
         LD A,L:CP 2:JR Z,KRU
 
-RU      LD A,1:OR A
+RU
+        IFDEF IDE_CHS
+        JP CHS_BAD                              ; A=1, NZ
+KRU     JP CHS_SETUP
+        ELSE
+        LD A,1:OR A
         RET
 
 KRU
-        IFDEF IDE_CHS
-        CALL CHS_SETUP:JR NZ,RU
-        ENDIF
         XOR A
         RET
+        ENDIF
 
 
 ; Прочитать 512 байт через чередующиеся старший и младший порты данных.
@@ -317,7 +323,7 @@ SA1     INC HL
         DEC A:JP NZ,SA1
         RET
 
-; Прочитать A блоков по 256 байт.
+; Прочитать A секторов: каждые 256 байт — в начало очередных 512 байт буфера.
 RDD256  EXA:CALL DRDY
         EXA
         LD BC,BLKS:OUT (C),A

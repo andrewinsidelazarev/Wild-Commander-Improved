@@ -4,12 +4,12 @@
 ; ABI таблицы переходов:
 ;   #3800 SELDEV  — выбрать устройство: A=0 master, A<>0 slave;
 ;   #3803 NEMOini — обнаружить и инициализировать IDE, Z=успех;
-;   #3806 REINI   — пустая повторная инициализация;
-;   #3809 XPOZI   — DE:HL=LBA, сохранить позицию и подготовить регистры IDE;
+;   #3806 REINI   — пустая повторная инициализация (RET);
+;   #3809 XPOZI   — DE:HL=LBA, сохранить позицию; в порты IDE её пишет обмен (REREG);
 ;   #380C PROZ    — подготовить внутреннюю позицию без изменения LTHL/LTDE;
 ;   #380F RDDSE   — HL=буфер, A=число читаемых секторов по 512 байт;
 ;   #3812 SDDSE   — HL=буфер, A=число записываемых секторов по 512 байт;
-;   #3815 RDD256  — чтение A блоков по 256 байт.
+;   #3815 RDD256  — чтение A секторов, каждые 256 байт — в свои 512 байт буфера.
 ; Быстрый путь использует DMA TS-Conf, резервный путь — порты IDE Nemo.
 ; DUP/EDUP повторяет всю бывшую ALASM-цепочку команд, а не один оператор.
 
@@ -143,7 +143,7 @@ RECCAT  DS 4
 BLKNUM  DS 4
 DRVRE   NOP
 
-; Установить линейную позицию и преобразовать LBA28 в регистры IDE.
+; Запомнить линейную позицию (LTHL/LTDE) и LBA28 для регистров IDE (BLKNUM).
 XPOZI   LD (LTHL),HL,(LTDE),DE
 PROZ    LD A,H,H,D,D,E,E,A
 
@@ -154,9 +154,11 @@ REINI   RET
 
 REREG   PUSH HL,DE
         IFDEF IDE_CHS
-        LD A,(CHS_SPT):OR A:JP NZ,CHS_REREG     ; диск без LBA (IDE_CHS.INC)
-        ENDIF
+        JP CHS_REREG                            ; LBA или CHS (IDE_CHS.INC)
+        ELSE
         LD HL,(BLKNUM)
+        ENDIF
+REREG_LBA
         LD DE,(BLKNUM+2)
 
         LD A,H:AND %00001111:LD H,A
@@ -255,9 +257,10 @@ SET_CHA LD A,(DRVRE)
 ; Проверить наличие IDE-команды IDENTIFY и корректность адресных регистров.
 NEMOini
         IFDEF IDE_CHS
-        CALL CHS_RESET
-        ENDIF
+        CALL CHS_RESET                          ; и SET_CHA
+        ELSE
         CALL SET_CHA
+        ENDIF
         LD A,#08:CALL COMM
 
         LD HL,256:CALL YDET:JR NZ,RU
@@ -276,15 +279,18 @@ NEMOini
         LD A,D:OR E,H:JR NZ,RU
         LD A,L:CP 2:JR Z,KRU
 
-RU      LD A,1:OR A
+RU
+        IFDEF IDE_CHS
+        JP CHS_BAD                              ; A=1, NZ
+KRU     JP CHS_SETUP
+        ELSE
+        LD A,1:OR A
         RET
 
 KRU
-        IFDEF IDE_CHS
-        CALL CHS_SETUP:JR NZ,RU
-        ENDIF
         XOR A
         RET
+        ENDIF
 
 
 ; Прочитать 512 байт: DMA для выровненного буфера либо портовый цикл.

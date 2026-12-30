@@ -173,11 +173,21 @@ foreach ($driverName in 'DIDENEMO', 'DIDESMUC') {
         "$ProjectRootAscii/source/$driverName.ASM"
     if ($LASTEXITCODE -ne 0) { throw "$chsName assembly failed." }
     if ((Get-Item -LiteralPath $chsRaw).Length -gt 0x800) { throw "$chsName exceeds the #3800..#3FFF driver window." }
+    # Адреса входов и штатного кода у варианта прежние: по ним драйвер узнают плагины.
+    & python (Join-Path $ProjectRoot 'tools\check_driver_entries.py') `
+        (Join-Path $DriverBuildDir "$driverName.bin") $chsRaw (Join-Path $DriverBuildDir "$chsName.sym")
+    if ($LASTEXITCODE -ne 0) { throw "$chsName entry points check failed." }
     Push-Location -LiteralPath $ProjectRootAlias
     try {
         & $Mhmt '-hst' '-zxh' "$ProjectRootAscii/Build/driver-runtime/$chsName.bin" `
             "$ProjectRootAscii/Build/driver-runtime/$chsName.CPD"
         if ($LASTEXITCODE -ne 0) { throw "$chsName packing failed." }
+        # Claude - 2026-12-28 - begin
+        # Израсходовав слово битов, распаковщики сразу читают следующее. Если
+        # слово кончилось вместе с потоком, mhmt -d сообщает о нехватке битов;
+        # DEHR2 читает лишнее слово молча и не использует. Дописываем пустое.
+        [IO.File]::WriteAllBytes($chsPacked, [byte[]]([IO.File]::ReadAllBytes($chsPacked) + [byte[]](0, 0)))
+        # Claude - 2026-12-28 - end
         Set-HrustPackedLength -Path $chsPacked
         & $Mhmt '-hst' '-zxh' '-d' "$ProjectRootAscii/Build/driver-runtime/$chsName.CPD" `
             "$ProjectRootAscii/Build/driver-runtime/$chsName.verify.bin"
@@ -1145,6 +1155,14 @@ if ($LASTEXITCODE -ne 0) { throw 'WCINI version compatibility tests failed.' }
 # Шрифт и распаковщики из HR-потоков образа: настоящие установщик и VDAC.
 & python (Join-Path $ProjectRoot 'tests\core32_unreal\test_boot_resources.py')
 if ($LASTEXITCODE -ne 0) { throw 'Boot resource unpacking tests failed.' }
+# Claude - 2026-12-27 - begin
+# Драйверы IDE с CHS на модели диска ATA и готовый CHKDSK.WMF с ними: плагин
+# узнаёт драйвер по адресам таблицы #3800 и читает через него диски LBA и CHS.
+& python -B (Join-Path $ProjectRoot 'tests\core32_unreal\test_ide_chs.py')
+if ($LASTEXITCODE -ne 0) { throw 'IDE CHS driver tests failed.' }
+& python -B (Join-Path $ProjectRoot 'tests\core32_unreal\test_chkdsk_ide.py')
+if ($LASTEXITCODE -ne 0) { throw 'CHKDSK on IDE disks tests failed.' }
+# Claude - 2026-12-27 - end
 # Claude - 2026-10-11 - begin
 # Оверлей FILEX (ранняя установка, входы старта и чтения — ниже оверлея) и
 # вынутая загрузочная карта SD-ZC (проверка карты, окно, MEDIA_FENCE, MAIN).
@@ -1340,7 +1358,7 @@ if ($LASTEXITCODE -ne 0) { throw 'UNZIP runtime installation failed.' }
 
 # ChkDsk поставляется готовым runtime-бинарником из отдельного проекта. Автор
 # патча AlexKorochinskiy: v0.07 центрирует окно плагина в текстовых режимах WC
-# 80x25, 80x30 и 90x36. Сборка проверяет точную версию и число выделенных
+# 80x25, 80x30 и 90x36; v0.08 читает и диски IDE без LBA (CHS). Сборка проверяет точную версию и число выделенных
 # страниц, а затем восстанавливает его строку после UNZIP в wc.ini, который
 # перед этим берётся из эталона.
 $ChkdskRuntime = Join-Path $ExeDir 'WC\CHKDSK.WMF'

@@ -14,11 +14,15 @@ DIDESMUC_CHS.bin (build.ps1, ключ IDE_CHS) по #3800, порты обслу
 тем же сценарием — поведение пути LBA у вариантов одинаковое.
 """
 from pathlib import Path
+import sys
 import unittest
 
 import z80
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools'))
+import check_driver_entries  # noqa: E402
+
 RUNTIME = ROOT / 'Build/driver-runtime'
 STOP, STACK = 0xFF00, 0x5F00
 BUFFER = 0x8000
@@ -274,12 +278,24 @@ class ChsCase:
         self.assertEqual(disk.init_params, [(16, 63), (16, 63)])
         self.assertEqual(drv.read(5000, 2), disk.span(5000, 2))
 
+    def test_entries_are_stock(self):
+        """Входы и весь штатный код — на прежних адресах (ABI плагинов, 2026-12-27)."""
+        stock, variant = image(self.NAME.replace('_CHS', '')), image(self.NAME)
+        sym = check_driver_entries.symbols(RUNTIME / f'{self.NAME}.sym')
+        self.assertEqual(variant[:24], stock[:24])
+        self.assertEqual(check_driver_entries.check(stock, variant, sym), [])
+        shifted = variant[:0x180] + b'\0' + variant[0x180:]
+        self.assertTrue(check_driver_entries.check(stock, shifted, sym))
+        entry = bytes((variant[0], variant[1] + 7)) + variant[2:]  # как было с 2026-11-18
+        self.assertTrue(check_driver_entries.check(stock, entry, sym))
+
     def test_bad_geometry(self):
         for heads, spt in ((0, 63), (17, 63), (16, 0), (16, 200)):
             disk = self.disk(cylinders=10, heads=heads, spt=spt or 1, lba=False)
             disk.spt = spt
             drv = self.driver(disk)
             self.assertTrue(drv.devini(), (heads, spt))
+            self.assertEqual(drv.cpu.a, 1, (heads, spt))        # как у штатного RU
             self.assertNotIn(0x91, disk.commands, (heads, spt))
 
 
